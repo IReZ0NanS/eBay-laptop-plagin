@@ -143,7 +143,7 @@ textarea {
 input[type="number"] { height: 35px; padding: 6px 9px; }
 textarea { resize: vertical; padding: 8px 9px; }
 
-input:focus, textarea:focus {
+input:focus, textarea:focus, select:focus {
   border-color: #1565c0;
   box-shadow: 0 0 0 3px rgba(21, 101, 192, 0.12);
 }
@@ -237,6 +237,11 @@ button {
 #settingsFields { border: 0; background: none; padding: 0; display: grid; gap: 12px; min-width: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .features .toggle { padding: 3px 0; line-height: 1.4; }
+.refresh-options { display: grid; gap: 8px; margin-left: 24px; }
+.refresh-options[data-off="true"] { opacity: .5; }
+.refresh-timer { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.refresh-timer input[type="number"] { width: 84px; }
+.refresh-timer select { height: 35px; padding: 6px 8px; border: 1px solid #c9d2df; border-radius: 7px; background: #fff; color: #172033; font: inherit; font-weight: 500; }
 .toggle input { flex: 0 0 auto; }
 .advanced { border: 1px solid #dce2ea; border-radius: 9px; background: #fff; }
 .advanced summary { cursor: pointer; padding: 12px; font-size: 12px; font-weight: 700; }

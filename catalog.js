@@ -5,11 +5,10 @@
   const Dom = global.EbayLaptopDom;
 
   const MAX_CARDS = 600;
-  const BROWSE_CARD_SELECTOR = "li.brwrvr__item-card, ul.brwrvr__item-results > li, li.s-item";
-  const FALLBACK_CARD_SELECTOR = ".s-card, .su-card-container, [data-testid*='item-card'], [class*='item-card'], [class*='ItemCard'], article";
+  const BROWSE_CARD_SELECTOR = "li.su-grid__item, li.brwrvr__item-card, ul.brwrvr__item-results > li, li.s-item";
+  // "item-cards" is a carousel with many cards, not a card.
+  const FALLBACK_CARD_SELECTOR = ".s-card, .su-card-container, [data-testid*='item-card'], [class*='item-card']:not([class*='item-cards']), [class*='ItemCard']:not([class*='ItemCards']), article";
   const CARD_SELECTOR = `${BROWSE_CARD_SELECTOR}, ${FALLBACK_CARD_SELECTOR}`;
-  // When a mutation is mapped to its card, specific card containers win over generic ones.
-  const SPECIFIC_CARD_SELECTOR = "li.brwrvr__item-card, li.s-item, .s-card, .su-card-container, [data-testid*='item-card']";
   const PRODUCT_LINK_PATTERN = /^https:\/\/(?:[a-z0-9-]+\.)*ebay\.com\/p\/[0-9]+/i;
   // eBay fills result grids with "Shop on eBay" placeholders that are not real listings.
   const PLACEHOLDER_TITLE_PATTERN = /^shop\s+on\s+ebay$/i;
@@ -53,6 +52,7 @@
     ".s-card__title",
     ".s-card__title-primary",
     ".s-card__link",
+    ".su-item-card__title",
     ".su-card-container__header",
     ".brwrvr__item-card__title",
     "[data-testid*='title']",
@@ -63,7 +63,7 @@
     "[role='heading']"
   ];
 
-  const CONDITION_SELECTOR = ".s-card__subtitle, .s-item__subtitle .SECONDARY_INFO, .SECONDARY_INFO";
+  const CONDITION_SELECTOR = ".s-card__subtitle, .s-item__subtitle .SECONDARY_INFO, .SECONDARY_INFO, .su-item-card__subtitle";
 
   const SEARCH_LINKS = [
     {
@@ -102,8 +102,13 @@
       .slice(0, MAX_CARDS);
   }
 
+  // Must give the same element as productCards(): card blocks are nested, and the outermost one is the card.
   function cardForNode(element) {
-    return element?.closest?.(SPECIFIC_CARD_SELECTOR) || element?.closest?.(CARD_SELECTOR) || null;
+    const browseCard = element?.closest?.(BROWSE_CARD_SELECTOR);
+    if (browseCard) return browseCard;
+    let card = null;
+    for (let block = element?.closest?.(FALLBACK_CARD_SELECTOR); block; block = block.parentElement?.closest(FALLBACK_CARD_SELECTOR)) card = block;
+    return card;
   }
 
   function containsCard(node) {
@@ -144,7 +149,7 @@
   }
 
   function isPlaceholderCard(card) {
-    const heading = card.querySelector(".s-card__title, .bsig__title__text, .s-item__title, h3");
+    const heading = card.querySelector(".s-card__title, .su-item-card__title, .bsig__title__text, .s-item__title, h3");
     return PLACEHOLDER_TITLE_PATTERN.test(Core.cleanTitle(Dom.normalizedText(heading)));
   }
 
@@ -267,6 +272,11 @@
     };
   }
 
+  // eBay writes the condition under the title; the new layout has several such lines.
+  function conditionText(card) {
+    return Array.from(card.querySelectorAll(CONDITION_SELECTOR), Dom.normalizedText).filter(Boolean).slice(0, 4).join(" · ");
+  }
+
   function collectResults(cards = productCards()) {
     const results = [];
     for (const card of cards) {
@@ -279,7 +289,7 @@
         card,
         itemId: itemKey(card, link, titleResult.text, priceResult.price),
         title: titleResult.text,
-        condition: Dom.normalizedText(card.querySelector(CONDITION_SELECTOR)),
+        condition: conditionText(card),
         titleElement: titleResult.element,
         price: priceResult.price,
         priceElement: priceResult.element,

@@ -220,6 +220,29 @@ async function itemScenarios(browser,errors) {
     assert.equal(await page.locator('[data-ebay-helper-owned]').count(),0);
     ok('no waiting badge or scans on account pages');
 }
+async function browseScenarios(browser,errors) {
+    const {page}=await openContext(browser,errors);
+    await page.goto('https://www.ebay.com/b/PC-Laptops-Netbooks/177/bn_317584');
+    await page.setContent(fs.readFileSync(path.join(root,'tests/browse-fixture.html'),'utf8'));
+    await storage(page,{}); await install(page);
+    await page.waitForSelector('[data-ebay-helper-converted]');
+    const grid=page.locator('.su-grid > li');
+    assert.deepEqual(await grid.evaluateAll(cards=>cards.map(card=>card.matches('.ebay-helper-card'))),[true,true,true,false]);
+    assert.match(await grid.nth(0).locator('[data-ebay-helper-converted]').textContent(),/11\s*497/);
+    assert.ok(await grid.nth(2).evaluate(card=>card.matches('.ebay-helper-excluded')));
+    assert.deepEqual(await grid.nth(0).locator('.ebay-helper-title').allTextContents(),['HP ProBook 445 G7 14" Ryzen 5 4500U 8GB RAM 512GB']);
+    assert.doesNotMatch(await grid.nth(0).locator('[data-ebay-helper-sold]').getAttribute('aria-label'),/Pre-Owned|179/);
+    assert.equal(await page.locator('.su-scrolling-item-cards.ebay-helper-card').count(),0);
+    await page.screenshot({path:path.join(artifacts,'browse.png')});
+    await page.evaluate(()=>auditSettings({hideRed:true})); await wait(page);
+    // A change inside a hidden card must find the same card again, not one of its inner blocks.
+    await grid.nth(1).locator('.su-item-card__price').evaluate(el=>{el.textContent='US $910.00';}); await wait(page);
+    assert.match(await page.locator('#ebay-laptop-helper-filter').textContent(),/Приховано 1/);
+    assert.equal(await page.locator('.ebay-helper-card .ebay-helper-card').count(),0);
+    const [first,next]=[await grid.nth(0).boundingBox(),await grid.nth(2).boundingBox()];
+    assert.ok(next.y===first.y && next.x<first.x+400);
+    ok('the new browse grid: whole cells are coloured and hidden without gaps, carousels are not one card');
+}
 async function popupScenarios(browser,errors) {
     const {context}=await openContext(browser,errors);
     const popup=await popupPage(context,errors,{usdRate:44,markNewItems:false,showRiskBadges:false});
@@ -255,6 +278,33 @@ async function popupScenarios(browser,errors) {
     const download=popup.waitForEvent('download'); await popup.locator('#exportButton').click();
     assert.equal((await download).suggestedFilename(),'ebay-helper-settings.json');
     ok('settings import, validation and export');
+    const saved=()=>popup.evaluate(()=>{const v=auditStored.ebayLaptopHelperSettings; return [v.keepPosition,v.autoRefresh,v.autoRefreshEvery,v.autoRefreshUnit,v.autoRefreshItems];});
+    assert.equal(await popup.locator('#keepPosition').isChecked(),true);
+    assert.equal(await popup.locator('#autoRefreshEvery').isEnabled(),false);
+    await popup.locator('#autoRefresh').check();
+    assert.equal(await popup.locator('#autoRefreshEvery').inputValue(),'5');
+    await popup.locator('#autoRefreshUnit').selectOption('s');
+    assert.equal(await popup.locator('#autoRefreshEvery').inputValue(),'30');
+    await popup.locator('#autoRefreshUnit').selectOption('m');
+    await popup.locator('#autoRefreshEvery').fill('45');
+    await popup.locator('#autoRefreshUnit').selectOption('s');
+    await popup.locator('#autoRefreshItems').check();
+    await popup.waitForFunction(()=>auditStored.ebayLaptopHelperSettings.autoRefreshEvery===45);
+    assert.deepEqual(await saved(),[true,true,45,'s',true]);
+    await popup.locator('#keepPosition').scrollIntoViewIfNeeded();
+    await popup.screenshot({path:path.join(artifacts,'popup-refresh.png'),fullPage:true});
+    await popup.locator('#autoRefreshEvery').fill('5'); await popup.waitForTimeout(600);
+    assert.equal((await saved())[2],45);
+    assert.match(await popup.locator('#status').textContent(),/Не збережено: .*30/);
+    await popup.locator('#autoRefreshUnit').selectOption('m');
+    assert.equal(await popup.locator('#autoRefreshEvery').inputValue(),'5');
+    await popup.locator('#keepPosition').uncheck();
+    await popup.waitForFunction(()=>auditStored.ebayLaptopHelperSettings.keepPosition===false);
+    assert.deepEqual(await saved(),[false,true,5,'m',true]);
+    // A wrong number in a switched-off timer must not block saving the rest.
+    await popup.locator('#autoRefreshEvery').fill('0'); await popup.locator('#autoRefresh').uncheck();
+    await popup.waitForFunction(()=>auditStored.ebayLaptopHelperSettings.autoRefresh===false);
+    ok('refresh timer: the typed number survives a change of unit, too short intervals are refused, a switched-off timer blocks nothing');
     await popup.getByText('Кольори та слова у назві',{exact:true}).click();
     await popup.locator('#greenMaxUah').fill('20000'); await popup.locator('#yellowMaxUah').fill('10000');
     const writes=await popup.evaluate(()=>auditWrites);
@@ -281,7 +331,7 @@ async function popupScenarios(browser,errors) {
   const browser=await chromium.launch(launchOptions());
   const errors=[];
   try {
-    await Promise.all([catalogScenarios(browser,errors),itemScenarios(browser,errors),popupScenarios(browser,errors)]);
+    await Promise.all([catalogScenarios(browser,errors),browseScenarios(browser,errors),itemScenarios(browser,errors),popupScenarios(browser,errors)]);
     assert.deepEqual(errors,[]);
     console.log(`${passed} browser scenarios passed; screenshots: ${artifacts}`);
   } finally {await browser.close();}

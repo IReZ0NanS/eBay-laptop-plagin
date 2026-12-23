@@ -53,6 +53,23 @@
           <label class="toggle" title="Працює, коли Chrome уже завантажив мовний пакет. Перший переклад запустіть кнопкою на сторінці товару."><input id="autoTranslate" name="autoTranslate" type="checkbox"><span>Перекладати опис одразу після відкриття</span></label>
         </fieldset>
         <fieldset class="features">
+          <legend>Оновлення сторінки</legend>
+          <label class="toggle"><input id="keepPosition" name="keepPosition" type="checkbox"><span>Лишатися на тому самому місці після оновлення</span></label>
+          <label class="toggle"><input id="autoRefresh" name="autoRefresh" type="checkbox"><span>Оновлювати списки товарів автоматично</span></label>
+          <div class="refresh-options" id="refreshOptions">
+            <div class="refresh-timer">
+              <label for="autoRefreshEvery">Кожні</label>
+              <input id="autoRefreshEvery" name="autoRefreshEvery" type="number" step="1" required>
+              <select id="autoRefreshUnit" name="autoRefreshUnit" aria-label="Одиниця часу">
+                <option value="s">секунд</option>
+                <option value="m">хвилин</option>
+              </select>
+            </div>
+            <label class="toggle"><input id="autoRefreshItems" name="autoRefreshItems" type="checkbox"><span>Також оновлювати сторінку товару</span></label>
+          </div>
+          <p class="hint">Відлік, «оновити зараз» і пауза — у кутку сторінки eBay. Поки ви друкуєте, скролите або відкрите вікно з описом, оновлення чекає.</p>
+        </fieldset>
+        <fieldset class="features">
           <legend>Ховати у списку товарів</legend>
           <label class="toggle"><input id="hideRed" name="hideRed" type="checkbox"><span>Дорожчі за жовту межу (червоні)</span></label>
           <label class="toggle"><input id="hideExcluded" name="hideExcluded" type="checkbox"><span>З небажаними словами в назві чи стані</span></label>

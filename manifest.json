@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "eBay Laptop Helper",
   "description": "Рахує орієнтовну повну ціну, фарбує й фільтрує ноутбуки, читає й перекладає опис продавця та шукає аналоги на OLX і SOLD.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "permissions": [
     "storage"
   ],
@@ -15,11 +15,20 @@
       "matches": [
         "https://*.ebay.com/*"
       ],
+      "js": [
+        "core.js",
+        "page-position.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://*.ebay.com/*"
+      ],
       "css": [
         "content.css"
       ],
       "js": [
-        "core.js",
         "dom.js",
         "description-text.js",
         "inspection.js",
@@ -27,6 +36,7 @@
         "description-view.js",
         "catalog.js",
         "item-panel.js",
+        "auto-refresh.js",
         "content.js"
       ],
       "run_at": "document_idle"

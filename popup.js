@@ -33,8 +33,15 @@
     "showItemPagePanel",
     "autoTranslate",
     "hideRed",
-    "hideExcluded"
+    "hideExcluded",
+    "keepPosition",
+    "autoRefresh",
+    "autoRefreshEvery",
+    "autoRefreshUnit",
+    "autoRefreshItems"
   ];
+  const refreshEvery = document.getElementById("autoRefreshEvery");
+  const refreshUnit = document.getElementById("autoRefreshUnit");
 
   function report(message, error = false) {
     status.textContent = message;
@@ -51,6 +58,21 @@
     updatePreview();
   }
 
+  function updateRefreshTimer() {
+    const enabled = document.getElementById("autoRefresh").checked;
+    const limits = Core.REFRESH_UNITS[refreshUnit.value];
+    refreshEvery.min = limits.min;
+    refreshEvery.max = limits.max;
+    document.getElementById("refreshOptions").dataset.off = String(!enabled);
+    for (const element of [refreshEvery, refreshUnit, document.getElementById("autoRefreshItems")]) element.disabled = !enabled;
+  }
+
+  // The number is usually typed first and the unit chosen after it, so the number stays if it can.
+  function fitRefreshInterval() {
+    const { min, max, fallback } = Core.REFRESH_UNITS[refreshUnit.value];
+    refreshEvery.value = Math.min(max, Math.max(min, Math.round(Number(refreshEvery.value)) || fallback));
+  }
+
   function readFormValues() {
     const raw = {};
     for (const fieldName of fields) {
@@ -61,6 +83,7 @@
   }
 
   function updatePreview() {
+    updateRefreshTimer();
     const green = document.getElementById("greenMaxUah");
     const yellow = document.getElementById("yellowMaxUah");
     yellow.setCustomValidity(Number(yellow.value) < Number(green.value) ? "Жовта межа має бути не меншою за зелену." : "");
@@ -122,6 +145,7 @@
     saveTimer = setTimeout(() => save(), SAVE_DELAY);
   }
 
+  refreshUnit.addEventListener("input", fitRefreshInterval);
   form.addEventListener("input", () => {
     updatePreview();
     scheduleSave();

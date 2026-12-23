@@ -3,6 +3,7 @@
 
   const Core = global.EbayLaptopCore;
   const OWNED_SELECTOR = "[data-ebay-helper-owned='true']";
+  const DOCK_ID = "ebay-laptop-helper-dock";
 
   function normalizedText(element) {
     return String(element?.textContent || "").replace(/\s+/g, " ").trim();
@@ -47,12 +48,32 @@
     return link;
   }
 
+  // Badges share one corner of the page and are stacked, so they never cover each other.
+  function addToDock(element) {
+    let dock = document.getElementById(DOCK_ID);
+    if (!dock) {
+      dock = document.createElement("div");
+      dock.id = DOCK_ID;
+      dock.dataset.ebayHelperOwned = "true";
+      document.body.append(dock);
+    }
+    dock.append(element);
+  }
+
+  function removeFromDock(element) {
+    element?.remove();
+    const dock = document.getElementById(DOCK_ID);
+    if (dock && !dock.childElementCount) dock.remove();
+  }
+
   global.EbayLaptopDom = Object.freeze({
     OWNED_SELECTOR,
     normalizedText,
     isOwned,
     priceFromElement,
     shippingInfo,
-    createLink
+    createLink,
+    addToDock,
+    removeFromDock
   });
 })(globalThis);

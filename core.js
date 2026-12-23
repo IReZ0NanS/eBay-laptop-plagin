@@ -26,7 +26,18 @@
     showItemPagePanel: true,
     autoTranslate: false,
     hideRed: false,
-    hideExcluded: false
+    hideExcluded: false,
+    keepPosition: true,
+    autoRefresh: false,
+    autoRefreshEvery: 5,
+    autoRefreshUnit: "m",
+    autoRefreshItems: false
+  });
+
+  // The shortest interval keeps eBay from taking the refreshes for an attack.
+  const REFRESH_UNITS = Object.freeze({
+    s: Object.freeze({ ms: 1000, min: 30, max: 3600, fallback: 300 }),
+    m: Object.freeze({ ms: 60000, min: 1, max: 1440, fallback: DEFAULTS.autoRefreshEvery })
   });
 
   function boundedNumber(value, fallback, min, max) {
@@ -49,6 +60,8 @@
       greenMaxUah,
       boundedNumber(source.yellowMaxUah, DEFAULTS.yellowMaxUah, 0, 10000000)
     );
+    const autoRefreshUnit = source.autoRefreshUnit === "s" ? "s" : DEFAULTS.autoRefreshUnit;
+    const refreshLimits = REFRESH_UNITS[autoRefreshUnit];
 
     return {
       enabled: source.enabled !== false,
@@ -71,8 +84,23 @@
       showItemPagePanel: source.showItemPagePanel !== false,
       autoTranslate: source.autoTranslate === true,
       hideRed: source.hideRed === true,
-      hideExcluded: source.hideExcluded === true
+      hideExcluded: source.hideExcluded === true,
+      keepPosition: source.keepPosition !== false,
+      autoRefresh: source.autoRefresh === true,
+      autoRefreshEvery: Math.round(boundedNumber(source.autoRefreshEvery, refreshLimits.fallback, refreshLimits.min, refreshLimits.max)),
+      autoRefreshUnit,
+      autoRefreshItems: source.autoRefreshItems === true
     };
+  }
+
+  function refreshIntervalMs(settings) {
+    return settings.autoRefreshEvery * REFRESH_UNITS[settings.autoRefreshUnit].ms;
+  }
+
+  // The kind of eBay page the extension works on: a list of listings, one listing, or neither.
+  function pageKind(pathname) {
+    if (/^\/(?:itm\/|viewitem(?:\/|$))/i.test(pathname)) return "item";
+    return /^\/(?:sch|b)\//i.test(pathname) ? "list" : null;
   }
 
   // A single separator followed by one or two digits is a decimal point;
@@ -391,7 +419,10 @@
   global.EbayLaptopCore = Object.freeze({
     SETTINGS_KEY,
     DEFAULTS,
+    REFRESH_UNITS,
     sanitizeSettings,
+    refreshIntervalMs,
+    pageKind,
     parseLocalizedNumber,
     parseUsdPrice,
     parseShippingUsd,

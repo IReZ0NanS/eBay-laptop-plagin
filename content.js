@@ -5,7 +5,9 @@
   const Dom = globalThis.EbayLaptopDom;
   const Catalog = globalThis.EbayLaptopCatalog;
   const ItemPanel = globalThis.EbayLaptopItemPanel;
-  if (!Core || !Dom || !Catalog || !ItemPanel || globalThis.__ebayLaptopHelperLoaded) return;
+  const PagePosition = globalThis.EbayLaptopPagePosition;
+  const AutoRefresh = globalThis.EbayLaptopAutoRefresh;
+  if (!Core || !Dom || !Catalog || !ItemPanel || !PagePosition || !AutoRefresh || globalThis.__ebayLaptopHelperLoaded) return;
   globalThis.__ebayLaptopHelperLoaded = true;
 
   const STATUS_ID = "ebay-laptop-helper-status";
@@ -24,23 +26,24 @@
   let lastResultCount = 0;
   let settingsRevision = 0;
   let retryTimers = [];
-  // Hidden cards can be shown again until the page is reloaded; this is not saved.
-  let revealFiltered = false;
+  // Hidden cards can be shown again. This is not a setting: it lasts while the same page stays open or is reloaded.
+  let revealFiltered = PagePosition.wasRevealed();
 
   const itemPanel = ItemPanel.create({
     getSettings: () => settings,
     requestScan: (delay) => scheduleScan(delay)
   });
+  const autoRefresh = AutoRefresh.create({ getSettings: () => settings });
 
   function supportedPage() {
-    return /^\/(?:itm\/|sch\/|b\/|viewitem(?:\/|$))/i.test(location.pathname);
+    return Core.pageKind(location.pathname) !== null;
   }
 
   function updateStatus(cardCount, resultCount, itemPageState = null) {
     let status = document.getElementById(STATUS_ID);
 
     if (resultCount > 0 || itemPageState === "ready" || itemPageState === "disabled") {
-      status?.remove();
+      Dom.removeFromDock(status);
       return;
     }
 
@@ -49,7 +52,7 @@
       status.id = STATUS_ID;
       status.dataset.ebayHelperOwned = "true";
       status.setAttribute("role", "status");
-      document.body.append(status);
+      Dom.addToDock(status);
     }
 
     const state = itemPageState === "loading" || cardCount > 0 ? "warning" : "waiting";
@@ -67,7 +70,7 @@
     const count = Catalog.filteredCount();
     let badge = document.getElementById(FILTER_BADGE_ID);
     if (!count) {
-      badge?.remove();
+      Dom.removeFromDock(badge);
       return;
     }
 
@@ -81,7 +84,7 @@
         revealFiltered = !revealFiltered;
         updateFilterBadge();
       });
-      document.body.append(badge);
+      Dom.addToDock(badge);
     }
 
     document.documentElement.classList.toggle(REVEAL_CLASS, revealFiltered);
@@ -94,8 +97,8 @@
   function clearDecorations() {
     Catalog.clearAll();
     itemPanel.clear();
-    document.getElementById(STATUS_ID)?.remove();
-    document.getElementById(FILTER_BADGE_ID)?.remove();
+    Dom.removeFromDock(document.getElementById(STATUS_ID));
+    Dom.removeFromDock(document.getElementById(FILTER_BADGE_ID));
   }
 
   function scan() {
@@ -104,6 +107,7 @@
       lastPageUrl = location.href;
       fullScanNeeded = true;
       clearDecorations();
+      autoRefresh.sync();
     }
     scanInProgress = true;
 
@@ -133,6 +137,7 @@
       // Every mutation queued during the scan is our own work and must not trigger another scan.
       observer.takeRecords();
       scanInProgress = false;
+      PagePosition.notifyScanned();
     }
   }
 
@@ -182,6 +187,7 @@
     retryTimers.forEach(clearTimeout);
     retryTimers = [];
     dirtyCards.clear();
+    if (ready) autoRefresh.sync();
     if (!settings.enabled || document.hidden || !supportedPage()) return;
     observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["content", "aria-label", "href", "src"] });
     fullScanNeeded = true;
