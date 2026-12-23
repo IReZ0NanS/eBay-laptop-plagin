@@ -1,4 +1,5 @@
-// Reloads the page on a timer. The countdown, "refresh now" and pause are shown in the corner of the page.
+// Reloads the page on a timer. The countdown is shown in the corner of the page, on the extension icon
+// and in the settings menu; "refresh now" and pause work from the page and from the menu.
 (function initEbayLaptopAutoRefresh(global) {
   "use strict";
 
@@ -35,6 +36,15 @@
     return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
   }
 
+  // The icon has room for four characters: "45", "4:32", "12м", "3г".
+  function badgeCountdown(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    if (total < 60) return String(total);
+    if (total < 600) return formatCountdown(ms);
+    const minutes = Math.ceil(total / 60);
+    return minutes < 100 ? `${minutes}м` : `${Math.round(minutes / 60)}г`;
+  }
+
   // While eBay answers with an error, it is asked less and less often.
   function refreshDelay(intervalMs, failures) {
     if (!failures) return intervalMs;
@@ -42,7 +52,7 @@
   }
 
   function intervalLabel(settings) {
-    return `кожні ${settings.autoRefreshEvery} ${settings.autoRefreshUnit === "s" ? "с" : "хв"}`;
+    return `кожні\u00a0${settings.autoRefreshEvery}\u00a0${settings.autoRefreshUnit === "s" ? "с" : "хв"}`;
   }
 
   // Pause and failures belong to the tab and outlive a reload.
@@ -64,7 +74,7 @@
     return Array.from(document.querySelectorAll(DIALOG_SELECTOR)).some(dialog => dialog.getClientRects().length > 0);
   }
 
-  function create({ getSettings }) {
+  function create({ getSettings, showBadge = () => {} }) {
     const session = readSession();
     let scope = null;
     let intervalMs = 0;
@@ -78,6 +88,7 @@
     let lastTyping = -Infinity;
     let draft = null;
     let pill = null;
+    let shownBadge = "";
 
     function saveSession() {
       try {
@@ -128,6 +139,14 @@
       scope = null;
       if (pill) Dom.removeFromDock(pill.root);
       pill = null;
+      updateBadge({ text: "" });
+    }
+
+    function updateBadge(badge) {
+      const key = badge.text && `${badge.state}|${badge.text}|${badge.title}`;
+      if (key === shownBadge) return;
+      shownBadge = key;
+      showBadge(badge);
     }
 
     function assess() {
@@ -203,21 +222,43 @@
     }
 
     function describe(now) {
-      const every = `Автооновлення ${intervalLabel(getSettings())}.`;
-      if (reloadingSince) return { state: "running", text: "↻ Оновлюю…", title: every };
-      if (session.paused) return { state: "paused", text: "↻ Пауза", title: `${every} У цій вкладці призупинено. Натисніть, щоб оновити зараз.` };
-      if (now >= deadline) return { state: "waiting", text: "↻ Чекаю", title: `${holdReason(now) || "Оновлюю"}. Натисніть, щоб оновити зараз.` };
-      const text = `↻ ${formatCountdown(deadline - now)}`;
-      return session.failures
-        ? { state: "problem", text, title: "eBay не показав товари, тому наступна спроба буде пізніше. Натисніть, щоб оновити зараз." }
-        : { state: "running", text, title: `${every} Натисніть, щоб оновити зараз.` };
+      const every = `Автооновлення ${intervalLabel(getSettings())}`;
+      if (reloadingSince) return { state: "refreshing", text: "Оновлюю…", badge: "↻", note: every };
+      if (session.paused) return { state: "paused", text: "Пауза", badge: "II", note: "У цій вкладці призупинено" };
+      if (now >= deadline) return { state: "waiting", text: "Чекаю", badge: "…", note: holdReason(now) || "Зараз оновлю" };
+      const left = deadline - now;
+      return {
+        state: session.failures ? "problem" : "running",
+        text: formatCountdown(left),
+        badge: badgeCountdown(left),
+        note: session.failures ? "eBay не показав товари, наступна спроба пізніше" : every
+      };
+    }
+
+    // The answer to the settings menu.
+    function status() {
+      const kind = Core.pageKind(location.pathname);
+      if (timer === null) return { active: false, kind };
+      const now = Date.now();
+      const { state, text, note } = describe(now);
+      const left = Math.max(0, deadline - now);
+      return { active: true, kind, state, text, note, progress: Math.min(1, left / refreshDelay(intervalMs, session.failures)) };
+    }
+
+    function run(command) {
+      if (timer === null) return;
+      if (command === "refresh") refresh();
+      if ((command === "pause" && !session.paused) || (command === "resume" && session.paused)) togglePause();
     }
 
     function render() {
       if (document.hidden || !document.body) return;
       if (!pill) pill = createPill();
       if (!pill.root.isConnected) Dom.addToDock(pill.root);
-      const { state, text, title } = describe(Date.now());
+      const { state, text: label, badge, note } = describe(Date.now());
+      updateBadge({ state, text: badge, title: `eBay Laptop Helper · ${note}` });
+      const text = `↻ ${label}`;
+      const title = `${note}. Натисніть, щоб оновити зараз.`;
       const pauseText = session.paused ? "Продовжити" : "Пауза";
       if (pill.root.dataset.state !== state) pill.root.dataset.state = state;
       if (pill.now.textContent !== text) pill.now.textContent = text;
@@ -247,11 +288,13 @@
       if (!event.persisted || timer === null) return;
       lastTick = Date.now();
       restart(lastTick);
+      // Chrome clears the icon of a tab on every navigation.
+      shownBadge = "";
       render();
     });
 
-    return { sync };
+    return { sync, status, run };
   }
 
-  global.EbayLaptopAutoRefresh = Object.freeze({ create, formatCountdown, refreshDelay });
+  global.EbayLaptopAutoRefresh = Object.freeze({ create, formatCountdown, badgeCountdown, refreshDelay });
 })(globalThis);

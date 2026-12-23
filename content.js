@@ -33,7 +33,15 @@
     getSettings: () => settings,
     requestScan: (delay) => scheduleScan(delay)
   });
-  const autoRefresh = AutoRefresh.create({ getSettings: () => settings });
+  const autoRefresh = AutoRefresh.create({ getSettings: () => settings, showBadge });
+
+  function showBadge(badge) {
+    try {
+      chrome.runtime.sendMessage({ type: "EBAY_LAPTOP_HELPER_BADGE", ...badge }).catch(() => {});
+    } catch {
+      // The extension was updated while this page stayed open.
+    }
+  }
 
   function supportedPage() {
     return Core.pageKind(location.pathname) !== null;
@@ -200,6 +208,12 @@
   document.addEventListener("visibilitychange", syncObservation);
   window.addEventListener("popstate", syncObservation);
   window.addEventListener("pageshow", syncObservation);
+
+  chrome.runtime?.onMessage?.addListener((message, sender, respond) => {
+    if (message?.type !== Core.REFRESH_MESSAGE || sender.id !== chrome.runtime.id) return;
+    autoRefresh.run(message.command);
+    respond(autoRefresh.status());
+  });
 
   chrome.storage.local.get([Core.SETTINGS_KEY], (stored) => {
     settings = Core.sanitizeSettings(stored[Core.SETTINGS_KEY]);

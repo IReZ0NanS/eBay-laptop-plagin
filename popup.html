@@ -7,142 +7,144 @@
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
-    <main>
-      <header>
-        <div class="logo">₴</div>
-        <div>
-          <h1>eBay Laptop Helper</h1>
-          <p>Ціна, опис продавця та пошук аналогів</p>
+    <header class="top">
+      <div class="brand">
+        <img src="icons/icon-48.png" width="26" height="26" alt="">
+        <h1>eBay Laptop Helper</h1>
+        <label class="master">
+          <span id="enabledText">Увімкнено</span>
+          <input id="enabled" name="enabled" type="checkbox" role="switch" class="switch" aria-label="Увімкнути розширення на eBay" disabled>
+        </label>
+      </div>
+      <section id="timer" class="timer" data-state="none" aria-label="Автооновлення поточної вкладки">
+        <strong id="timerValue"></strong>
+        <p id="timerNote"></p>
+        <div class="timer-actions">
+          <button type="button" id="timerPause" hidden></button>
+          <button type="button" id="timerMain" hidden></button>
         </div>
-      </header>
-
-      <label class="toggle master-toggle">
-        <input id="enabled" name="enabled" type="checkbox" disabled>
-        <span>Увімкнути розширення на eBay</span>
-      </label>
-
-      <section class="formula" aria-label="Формула розрахунку">
-        <strong>Формула</strong>
-        <span>((USD + доставка) × <b id="markupFactor">1,10</b> + $<b id="feePreview">30</b>) × <b id="ratePreview">46</b></span>
-        <small id="examplePreview">Наприклад, $300 + $20 доставка → ≈ 17 572 грн</small>
+        <i class="timer-bar"><i id="timerBar"></i></i>
       </section>
+    </header>
 
-      <form id="settingsForm">
-        <fieldset id="settingsFields" disabled>
+    <nav class="tabs" role="tablist" aria-label="Розділи налаштувань">
+      <button type="button" role="tab" id="tab-price" aria-controls="panel-price">Ціна</button>
+      <button type="button" role="tab" id="tab-list" aria-controls="panel-list">Список</button>
+      <button type="button" role="tab" id="tab-refresh" aria-controls="panel-refresh">Оновлення</button>
+      <button type="button" role="tab" id="tab-more" aria-controls="panel-more">Інше</button>
+    </nav>
+
+    <form id="settingsForm" novalidate>
+      <fieldset id="settingsFields" disabled>
         <legend class="sr-only">Налаштування розширення</legend>
-        <div class="grid">
-          <label>
-            Курс USD, ₴
-            <input id="usdRate" name="usdRate" type="number" min="0.01" max="1000" step="0.01" required>
-          </label>
-          <label>
-            Націнка, %
-            <input id="markupPercent" name="markupPercent" type="number" min="0" max="500" step="0.1" required>
-          </label>
-          <label title="Фіксовані додаткові витрати в доларах">
-            Витрати, $
-            <input id="fixedFeeUsd" name="fixedFeeUsd" type="number" min="0" max="100000" step="0.01" required>
-          </label>
-        </div>
 
-        <fieldset class="features">
-          <legend>Показувати на eBay</legend>
-          <label class="toggle"><input id="showConvertedPrice" name="showConvertedPrice" type="checkbox"><span>Розрахунок у гривнях</span></label>
-          <label class="toggle"><input id="showSoldSearch" name="showSoldSearch" type="checkbox"><span>Пошук проданих аналогів SOLD</span></label>
-          <label class="toggle"><input id="showItemPagePanel" name="showItemPagePanel" type="checkbox"><span>Помічник на сторінці ноутбука</span></label>
-          <label class="toggle" title="Працює, коли Chrome уже завантажив мовний пакет. Перший переклад запустіть кнопкою на сторінці товару."><input id="autoTranslate" name="autoTranslate" type="checkbox"><span>Перекладати опис одразу після відкриття</span></label>
-        </fieldset>
-        <fieldset class="features">
-          <legend>Оновлення сторінки</legend>
-          <label class="toggle"><input id="keepPosition" name="keepPosition" type="checkbox"><span>Лишатися на тому самому місці після оновлення</span></label>
-          <label class="toggle"><input id="autoRefresh" name="autoRefresh" type="checkbox"><span>Оновлювати списки товарів автоматично</span></label>
-          <div class="refresh-options" id="refreshOptions">
-            <div class="refresh-timer">
-              <label for="autoRefreshEvery">Кожні</label>
-              <input id="autoRefreshEvery" name="autoRefreshEvery" type="number" step="1" required>
-              <select id="autoRefreshUnit" name="autoRefreshUnit" aria-label="Одиниця часу">
-                <option value="s">секунд</option>
-                <option value="m">хвилин</option>
-              </select>
+        <section role="tabpanel" id="panel-price" aria-labelledby="tab-price">
+          <div class="numbers">
+            <label>Курс долара<span class="unit" data-unit="грн"><input id="usdRate" name="usdRate" type="number" min="0.01" max="1000" step="0.01" required></span></label>
+            <label title="Відсоток, який додається до ціни з доставкою">Націнка<span class="unit" data-unit="%"><input id="markupPercent" name="markupPercent" type="number" min="0" max="500" step="0.1" required></span></label>
+            <label title="Фіксовані додаткові витрати в доларах">Витрати<span class="unit" data-unit="$"><input id="fixedFeeUsd" name="fixedFeeUsd" type="number" min="0" max="100000" step="0.01" required></span></label>
+          </div>
+
+          <div class="card calculator" data-local>
+            <h2>Перевірити ціну</h2>
+            <div class="sum">
+              <label>Ціна<span class="unit" data-unit="$"><input id="samplePrice" type="number" min="0" max="100000" step="0.01" value="300"></span></label>
+              <b aria-hidden="true">+</b>
+              <label>Доставка<span class="unit" data-unit="$"><input id="sampleShipping" type="number" min="0" max="100000" step="0.01" value="20"></span></label>
+              <output id="sampleTotal" for="samplePrice sampleShipping"></output>
             </div>
-            <label class="toggle"><input id="autoRefreshItems" name="autoRefreshItems" type="checkbox"><span>Також оновлювати сторінку товару</span></label>
+            <div class="scale" aria-hidden="true"><i id="scaleGreen"></i><i id="scaleYellow"></i><i id="scaleRed"></i><b id="scaleMarker"></b></div>
+            <p id="formula" class="hint"></p>
           </div>
-          <p class="hint">Відлік, «оновити зараз» і пауза — у кутку сторінки eBay. Поки ви друкуєте, скролите або відкрите вікно з описом, оновлення чекає.</p>
-        </fieldset>
-        <fieldset class="features">
-          <legend>Ховати у списку товарів</legend>
-          <label class="toggle"><input id="hideRed" name="hideRed" type="checkbox"><span>Дорожчі за жовту межу (червоні)</span></label>
-          <label class="toggle"><input id="hideExcluded" name="hideExcluded" type="checkbox"><span>З небажаними словами в назві чи стані</span></label>
-          <p class="hint">Кількість прихованих показується в кутку сторінки; натисніть, щоб тимчасово їх показати.</p>
-        </fieldset>
-        <details class="advanced">
-          <summary>Кольори та слова у назві</summary>
-          <div class="advanced-content">
-        <fieldset>
-          <legend>Межі повної ціни</legend>
-          <label class="threshold green">
-            <span>Зелений — до</span>
-            <input id="greenMaxUah" name="greenMaxUah" type="number" min="0" max="10000000" step="1" required>
-            <span>₴</span>
-          </label>
-          <label class="threshold yellow">
-            <span>Жовтий — до</span>
-            <input id="yellowMaxUah" name="yellowMaxUah" type="number" min="0" max="10000000" step="1" required>
-            <span>₴</span>
-          </label>
-          <p class="hint"><i class="red-dot"></i> Дорожчі товари будуть червоними.</p>
-        </fieldset>
 
-        <fieldset>
-          <legend>Кольори назв товарів</legend>
-          <div class="color-grid">
-            <label class="color-option green">
-              <span>Дешеві</span>
-              <input id="greenTitleColor" name="greenTitleColor" type="color">
-            </label>
-            <label class="color-option yellow">
-              <span>Середні</span>
-              <input id="yellowTitleColor" name="yellowTitleColor" type="color">
-            </label>
-            <label class="color-option red">
-              <span>Дорогі</span>
-              <input id="redTitleColor" name="redTitleColor" type="color">
-            </label>
+          <div class="card">
+            <h2>Цінові зони й кольори назв</h2>
+            <div class="zone">
+              <input id="greenTitleColor" name="greenTitleColor" type="color" title="Колір назв дешевих товарів" aria-label="Колір назв дешевих товарів">
+              <label for="greenMaxUah">Дешеві — до</label>
+              <span class="unit" data-unit="грн"><input id="greenMaxUah" name="greenMaxUah" type="number" min="0" max="10000000" step="1" required></span>
+            </div>
+            <div class="zone">
+              <input id="yellowTitleColor" name="yellowTitleColor" type="color" title="Колір назв середніх товарів" aria-label="Колір назв середніх товарів">
+              <label for="yellowMaxUah">Середні — до</label>
+              <span class="unit" data-unit="грн"><input id="yellowMaxUah" name="yellowMaxUah" type="number" min="0" max="10000000" step="1" required></span>
+            </div>
+            <div class="zone">
+              <input id="redTitleColor" name="redTitleColor" type="color" title="Колір назв дорогих товарів" aria-label="Колір назв дорогих товарів">
+              <span>Дорогі — понад</span>
+              <output id="redFrom"></output>
+            </div>
           </div>
-          <p class="hint">Назви й ціни позначаються за ціновою зоною. Власні кольори змінюють лише назви.</p>
-        </fieldset>
+        </section>
 
-        <label>
-          Бажані слова в назві
-          <textarea id="preferredKeywords" name="preferredKeywords" maxlength="2000" rows="2" placeholder="ThinkPad, Ryzen 7, RTX"></textarea>
-          <small>Збіги будуть позначені синім підкресленням. Розділяйте слова комами.</small>
-        </label>
-
-        <label>
-          Небажані слова в назві або стані товару
-          <textarea id="excludedKeywords" name="excludedKeywords" maxlength="2000" rows="2" placeholder="parts, repair, broken"></textarea>
-          <small>Такі картки стануть напівпрозорими або сховаються, якщо це ввімкнено вище.</small>
-        </label>
-
+        <section role="tabpanel" id="panel-list" aria-labelledby="tab-list" hidden>
+          <div class="card rows">
+            <h2>Ховати зі списку</h2>
+            <label class="row"><span>Дорогі (червона зона)</span><input class="switch" role="switch" id="hideRed" name="hideRed" type="checkbox"></label>
+            <label class="row"><span>З небажаними словами в назві чи стані<small>Якщо вимкнено, такі картки лише бліднуть.</small></span><input class="switch" role="switch" id="hideExcluded" name="hideExcluded" type="checkbox"></label>
+            <div class="words" data-words="excludedKeywords" data-label="Небажані слова"></div>
           </div>
-        </details>
-        <details class="advanced">
-          <summary>Перенесення налаштувань</summary>
-          <div class="advanced-content actions">
-            <button type="button" id="exportButton" class="secondary">Експорт у файл</button>
-            <button type="button" id="importButton" class="secondary">Імпорт із файлу</button>
-            <input id="importFile" type="file" accept="application/json,.json" hidden>
+          <div class="card">
+            <h2>Підкреслювати бажані слова в назві</h2>
+            <div class="words" data-words="preferredKeywords" data-label="Бажані слова"></div>
           </div>
-        </details>
-        </fieldset>
-        <footer class="save-bar">
-        <div class="actions">
-          <button type="button" id="resetButton" class="secondary" disabled>Типові значення</button>
-        </div>
-        <p id="status" role="status" aria-live="polite">Завантаження налаштувань…</p>
-        </footer>
-      </form>
-    </main>
+          <p class="hint">Приховані картки не зникають назовсім: їх кількість видно в кутку сторінки, натискання показує їх.</p>
+          <input id="excludedKeywords" name="excludedKeywords" type="hidden">
+          <input id="preferredKeywords" name="preferredKeywords" type="hidden">
+        </section>
+
+        <section role="tabpanel" id="panel-refresh" aria-labelledby="tab-refresh" hidden>
+          <div class="card rows">
+            <h2>Автооновлення</h2>
+            <label class="row"><span>Оновлювати списки товарів</span><input class="switch" role="switch" id="autoRefresh" name="autoRefresh" type="checkbox"></label>
+            <div id="refreshOptions">
+              <div class="interval" role="group" aria-label="Як часто оновлювати">
+                <button type="button" data-every="10" data-unit="s">10 с</button>
+                <button type="button" data-every="30" data-unit="s">30 с</button>
+                <button type="button" data-every="1" data-unit="m">1 хв</button>
+                <button type="button" data-every="5" data-unit="m">5 хв</button>
+                <button type="button" data-every="15" data-unit="m">15 хв</button>
+              </div>
+              <div class="custom">
+                <label for="autoRefreshEvery">Свій час: кожні</label>
+                <input id="autoRefreshEvery" name="autoRefreshEvery" type="number" step="1" required>
+                <select id="autoRefreshUnit" name="autoRefreshUnit" aria-label="Одиниця часу">
+                  <option value="s">секунд</option>
+                  <option value="m">хвилин</option>
+                </select>
+              </div>
+              <label class="row"><span>І на сторінці товару</span><input class="switch" role="switch" id="autoRefreshItems" name="autoRefreshItems" type="checkbox"></label>
+            </div>
+          </div>
+          <div class="card rows">
+            <h2>Місце на сторінці</h2>
+            <label class="row"><span>Лишатися на тому самому місці<small>Після оновлення сторінка відкривається на тому ж товарі.</small></span><input class="switch" role="switch" id="keepPosition" name="keepPosition" type="checkbox"></label>
+          </div>
+          <p class="hint">Поки ви скролите, друкуєте чи відкрили вікно, оновлення чекає. Якщо eBay почне питати, чи ви не робот, збільште інтервал.</p>
+        </section>
+
+        <section role="tabpanel" id="panel-more" aria-labelledby="tab-more" hidden>
+          <div class="card rows">
+            <h2>Показувати на eBay</h2>
+            <label class="row"><span>Повна ціна у гривнях</span><input class="switch" role="switch" id="showConvertedPrice" name="showConvertedPrice" type="checkbox"></label>
+            <label class="row"><span>Кнопка SOLD: за скільки продали схожі</span><input class="switch" role="switch" id="showSoldSearch" name="showSoldSearch" type="checkbox"></label>
+            <label class="row"><span>Панель помічника на сторінці ноутбука</span><input class="switch" role="switch" id="showItemPagePanel" name="showItemPagePanel" type="checkbox"></label>
+            <label class="row"><span>Перекладати опис одразу<small>Перший переклад запустіть кнопкою в панелі: Chrome завантажить мовний пакет.</small></span><input class="switch" role="switch" id="autoTranslate" name="autoTranslate" type="checkbox"></label>
+          </div>
+          <div class="card">
+            <h2>Ваші налаштування</h2>
+            <div class="actions">
+              <button type="button" id="exportButton">Зберегти у файл</button>
+              <button type="button" id="importButton">Відкрити з файлу</button>
+              <input id="importFile" type="file" accept="application/json,.json" hidden>
+            </div>
+            <button type="button" id="resetButton" class="danger">Повернути типові значення</button>
+          </div>
+        </section>
+      </fieldset>
+    </form>
+
+    <footer><p id="status" role="status" aria-live="polite">Завантаження налаштувань…</p><span id="version"></span></footer>
     <script src="core.js"></script>
     <script src="popup.js"></script>
   </body>

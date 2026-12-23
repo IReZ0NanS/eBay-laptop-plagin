@@ -145,8 +145,17 @@ const itemPage = `<!doctype html><html><head><meta charset="utf-8"></head><body 
     await popup.goto(`chrome-extension://${id}/popup.html`);
     await popup.waitForFunction(() => !document.querySelector('#settingsFields').disabled);
     assert.equal(await popup.evaluate(() => Math.round(document.body.getBoundingClientRect().width)), 392);
-    await popup.setViewportSize({ width: 392, height: 580 });
-    await popup.screenshot({ path: path.join(artifacts, 'extension-popup.png') });
+    await popup.setViewportSize({ width: 392, height: 590 });
+    for (const [index, name] of ['Інше', 'Оновлення', 'Список', 'Ціна'].entries()) {
+      await popup.getByRole('tab', { name, exact: true }).click();
+      // Chrome styles extension pages in its own way, so sizes are checked here and not on a plain page.
+      assert.deepEqual(await popup.evaluate(() => {
+        const form = document.querySelector('form');
+        return [getComputedStyle(document.body).fontSize, getComputedStyle(document.querySelector('.tabs button')).fontSize, document.body.offsetHeight <= 600, form.scrollHeight <= form.clientHeight];
+      }), ['13px', '13px', true, true], name);
+      await popup.screenshot({ path: path.join(artifacts, `extension-popup-${index}.png`) });
+    }
+    await popup.getByRole('tab', { name: 'Інше' }).click();
     assert.equal(await popup.locator('#autoTranslate').isChecked(), false);
     await popup.locator('#autoTranslate').check();
     await popup.locator('#showItemPagePanel').uncheck();

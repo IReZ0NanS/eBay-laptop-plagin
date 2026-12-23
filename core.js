@@ -34,9 +34,10 @@
     autoRefreshItems: false
   });
 
-  // The shortest interval keeps eBay from taking the refreshes for an attack.
+  // The settings menu asks the open tab about its countdown with this message.
+  const REFRESH_MESSAGE = "EBAY_LAPTOP_HELPER_REFRESH";
   const REFRESH_UNITS = Object.freeze({
-    s: Object.freeze({ ms: 1000, min: 30, max: 3600, fallback: 300 }),
+    s: Object.freeze({ ms: 1000, min: 10, max: 3600, fallback: 300 }),
     m: Object.freeze({ ms: 60000, min: 1, max: 1440, fallback: DEFAULTS.autoRefreshEvery })
   });
 
@@ -419,6 +420,7 @@
   global.EbayLaptopCore = Object.freeze({
     SETTINGS_KEY,
     DEFAULTS,
+    REFRESH_MESSAGE,
     REFRESH_UNITS,
     sanitizeSettings,
     refreshIntervalMs,

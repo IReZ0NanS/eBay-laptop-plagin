@@ -6,7 +6,7 @@ require("../page-position.js");
 require("../auto-refresh.js");
 const Core = globalThis.EbayLaptopCore;
 const { agreedShift } = globalThis.EbayLaptopPagePosition;
-const { formatCountdown, refreshDelay } = globalThis.EbayLaptopAutoRefresh;
+const { formatCountdown, badgeCountdown, refreshDelay } = globalThis.EbayLaptopAutoRefresh;
 
 const tops = (values) => (key) => (key in values ? values[key] : null);
 
@@ -18,10 +18,10 @@ test("position is kept and auto refresh is off by default", () => {
   assert.equal(Core.refreshIntervalMs(settings), 5 * 60000);
 });
 
-test("the refresh interval cannot go below 30 seconds or hold a broken value", () => {
+test("the refresh interval cannot go below 10 seconds or hold a broken value", () => {
   const interval = (autoRefreshEvery, autoRefreshUnit) => Core.refreshIntervalMs(Core.sanitizeSettings({ autoRefreshEvery, autoRefreshUnit }));
-  assert.equal(interval(30, "s"), 30000);
-  assert.equal(interval(1, "s"), 300000);
+  assert.equal(interval(10, "s"), 10000);
+  assert.equal(interval(9, "s"), 300000);
   assert.equal(interval(2, "m"), 120000);
   assert.equal(interval("15", "m"), 900000);
   assert.equal(interval(0, "m"), 300000);
@@ -66,6 +66,20 @@ test("countdown text", () => {
   assert.equal(formatCountdown(900), "0:01");
   assert.equal(formatCountdown(-5), "0:00");
   assert.equal(formatCountdown(3 * 3600000 + 5 * 60000 + 7000), "3:05:07");
+});
+
+test("the countdown on the icon never needs more than four characters", () => {
+  assert.equal(badgeCountdown(9200), "10");
+  assert.equal(badgeCountdown(59000), "59");
+  assert.equal(badgeCountdown(60000), "1:00");
+  assert.equal(badgeCountdown(272000), "4:32");
+  assert.equal(badgeCountdown(599000), "9:59");
+  assert.equal(badgeCountdown(600000), "10м");
+  assert.equal(badgeCountdown(99 * 60000), "99м");
+  assert.equal(badgeCountdown(180 * 60000), "3г");
+  assert.equal(badgeCountdown(1440 * 60000), "24г");
+  assert.equal(badgeCountdown(-1), "0");
+  for (let seconds = 0; seconds <= 86400; seconds += 7) assert.ok(badgeCountdown(seconds * 1000).length <= 4);
 });
 
 test("errors on eBay's side make refreshes rarer, never more frequent", () => {

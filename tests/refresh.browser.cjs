@@ -113,6 +113,7 @@ async function launch(errors) {
 function testCopy() {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ebay-helper-copy-'));
   for (const name of fs.readdirSync(root)) if (/\.(?:js|css|html)$/.test(name)) fs.copyFileSync(path.join(root, name), path.join(folder, name));
+  if (fs.existsSync(path.join(root, 'icons'))) fs.cpSync(path.join(root, 'icons'), path.join(folder, 'icons'), { recursive: true });
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
   for (const entry of manifest.content_scripts) if (entry.matches[0].includes('.ebay.com/')) entry.matches.push('http://localhost/*');
   fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(manifest));
@@ -263,7 +264,31 @@ async function positionScenarios(browser) {
   ok('a product page returns to its place although the panel and a late block are added above');
 }
 
-async function timerScenarios({ server, origin, context, configure, open }) {
+// The shortest interval in real time, without moving any clock.
+async function shortestInterval({ server, context, control, configure, open }) {
+  await configure({ autoRefresh: true, autoRefreshEvery: 10, autoRefreshUnit: 's' });
+  const page = await open('/sch/i.html?_nkw=short');
+  await page.bringToFront();
+  await page.evaluate(() => scrollTo(0, 7000));
+  const tabId = await control.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+  const seen = [];
+  const started = Date.now();
+  while (server.requests.short < 3 && Date.now() - started < 30000) {
+    const text = await control.evaluate(id => chrome.action.getBadgeText({ tabId: id }), tabId);
+    if (seen[seen.length - 1] !== text) seen.push(text);
+    await delay(200);
+  }
+  const spent = (Date.now() - started) / 1000;
+  assert.equal(server.requests.short, 3);
+  assert.ok(spent > 18 && spent < 27, `two refreshes took ${spent} s`);
+  for (const text of ['10', '7', '5', '2']) assert.ok(seen.includes(text), `badge ${text} in ${seen.join(' ')}`);
+  await decorated(page);
+  await settled(page);
+  assert.ok(await page.evaluate(() => scrollY) > 6000);
+  ok('every 10 seconds: the page refreshes on time and the icon counts the seconds down');
+}
+
+async function timerScenarios({ server, origin, context, control, configure, open }) {
   // Auto refresh. The clock of the extension is moved forward instead of waiting for minutes.
   const worlds = new WeakMap();
   async function advance(target, ms) {
@@ -339,6 +364,40 @@ async function timerScenarios({ server, origin, context, configure, open }) {
   await page.locator(PILL).getByRole('button', { name: 'Продовжити' }).click();
   assert.match(await page.locator(PILL).textContent(), /↻ (?:2:00|1:5\d)Пауза/);
   ok('pause outlives a reload; "refresh now" and "continue" work');
+
+  // The same countdown on the icon and in the settings menu.
+  const tabId = await control.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+  const badge = () => control.evaluate(async id => [await chrome.action.getBadgeText({ tabId: id }), await chrome.action.getTitle({ tabId: id })], tabId);
+  const menu = await context.newPage();
+  menu.on('pageerror', error => { throw error; });
+  await menu.addInitScript(id => { chrome.tabs.query = async () => [{ id }]; }, tabId);
+  await menu.setViewportSize({ width: 392, height: 590 });
+  await menu.goto(control.url());
+  await menu.waitForFunction(() => /^(?:2:00|1:[0-5]\d)$/.test(document.querySelector('#timerValue').textContent));
+  const [badgeText, badgeTitle] = await badge();
+  assert.match(badgeText, /^(?:2:00|1:[0-5]\d)$/);
+  assert.match(badgeTitle, /кожні\s2\sхв/);
+  await menu.screenshot({ path: path.join(artifacts, 'menu-timer.png') });
+  await menu.getByRole('button', { name: 'Пауза' }).click();
+  await menu.getByRole('button', { name: 'Продовжити' }).waitFor();
+  assert.equal((await badge())[0], 'II');
+  assert.equal(await page.locator(PILL).getAttribute('data-state'), 'paused');
+  await menu.getByRole('button', { name: 'Продовжити' }).click();
+  await menu.getByRole('button', { name: 'Пауза' }).waitFor();
+  count = requests('timer');
+  await menu.getByRole('button', { name: 'Оновити' }).click();
+  await nextRequest('timer', count);
+  await menu.waitForFunction(() => /^(?:2:00|1:[0-5]\d)$/.test(document.querySelector('#timerValue').textContent));
+  await menu.getByRole('tab', { name: 'Оновлення' }).click();
+  await menu.locator('#autoRefresh').uncheck();
+  await menu.getByRole('button', { name: 'Увімкнути' }).waitFor();
+  await page.waitForFunction(selector => !document.querySelector(selector), PILL);
+  assert.deepEqual(await badge(), ['', 'Налаштування eBay Laptop Helper']);
+  await menu.getByRole('button', { name: 'Увімкнути' }).click();
+  await page.locator(PILL).waitFor();
+  await menu.close();
+  await page.bringToFront();
+  ok('the countdown is on the icon and in the menu; pause, refresh and switching on work from the menu');
 
   // A window over the page and lost network hold the refresh.
   count = requests('timer');
@@ -483,7 +542,7 @@ async function backgroundScenario() {
     const browser = await launch(errors);
     try { await scenarios(browser); } finally { await browser.close(); }
   };
-  await Promise.all(compareOnly ? [run(positionScenarios)] : [run(positionScenarios), run(timerScenarios), backgroundScenario()]);
+  await Promise.all(compareOnly ? [run(positionScenarios)] : [run(positionScenarios), run(timerScenarios), run(shortestInterval), backgroundScenario()]);
   assert.deepEqual(errors, []);
   if (!compareOnly) console.log(`${passed} refresh scenarios passed; screenshots: ${artifacts}`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
