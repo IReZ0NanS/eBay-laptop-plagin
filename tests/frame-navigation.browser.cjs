@@ -48,14 +48,15 @@ async function check(browser, root, expectMismatch) {
     await page.waitForFunction(() => { try { return !document.querySelector('iframe').contentDocument; } catch { return true; } });
     const frame = page.frames().find(candidate => candidate.url().startsWith('https://itm.ebaydesc.com/'));
     assert.ok(frame, 'description frame navigated');
-    await frame.addScriptTag({ path: path.join(root, 'description.js') });
-    await page.waitForFunction(() => document.querySelector('.ebay-helper-full-description')?.textContent.includes('MDM locked'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    for (const name of manifest.content_scripts.find(entry => entry.js.includes('description.js')).js) await frame.addScriptTag({ path: path.join(root, name) });
+    await page.waitForFunction(() => document.querySelector('.ebay-helper-full-description')?.textContent.includes('MDM locked'), null, { timeout: 8000 });
     const riskBefore = await page.locator('.ebay-helper-full-description').textContent();
     assert.match(riskBefore, /Battery swollen/);
     // Correct ID from an untrusted origin must still be rejected.
-    await page.evaluate(() => window.postMessage({ source: 'ebay-laptop-helper', type: 'EBAY_LAPTOP_HELPER_SELLER_DESCRIPTION', itemId: '123456789012', text: 'Everything is fully functional.' }, '*'));
+    await page.evaluate(() => window.postMessage({ source: 'ebay-laptop-helper', type: 'EBAY_LAPTOP_HELPER_SELLER_DESCRIPTION', itemId: '123456789012', blocks: [{ t: 'p', x: 'Everything is fully functional.' }] }, '*'));
     // Trusted description frame with a different item ID must still be rejected.
-    await frame.evaluate(() => window.top.postMessage({ source: 'ebay-laptop-helper', type: 'EBAY_LAPTOP_HELPER_SELLER_DESCRIPTION', itemId: '123456789099', text: 'Everything is fully functional.' }, 'https://www.ebay.com'));
+    await frame.evaluate(() => window.top.postMessage({ source: 'ebay-laptop-helper', type: 'EBAY_LAPTOP_HELPER_SELLER_DESCRIPTION', itemId: '123456789099', blocks: [{ t: 'p', x: 'Everything is fully functional.' }] }, 'https://www.ebay.com'));
     await page.waitForTimeout(350);
     assert.equal(await page.locator('.ebay-helper-full-description').textContent(), riskBefore);
     assert.deepEqual(pageErrors, []);

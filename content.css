@@ -202,8 +202,11 @@ html:not(.ebay-helper-reveal-filtered) [data-ebay-helper-filtered] {
   cursor: default !important;
 }
 
-#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="found"] { background: #edf8f1 !important; color: #13733a !important; }
-#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="missing"] { background: #fff4e0 !important; color: #8a5900 !important; }
+#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="good"] { background: #edf8f1 !important; color: #13733a !important; }
+#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="partial"] { background: #edf4ff !important; color: #174f99 !important; }
+#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="warn"] { background: #fff4e0 !important; color: #8a5900 !important; }
+#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="bad"] { background: #fdeaea !important; color: #a31515 !important; }
+#ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="unknown"] { background: #fff !important; color: #5f6b7d !important; box-shadow: inset 0 0 0 1px #d3dbe6 !important; }
 #ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="preferred"] { background: #edf4ff !important; color: #174f99 !important; }
 #ebay-laptop-helper-item-panel .ebay-helper-chip[data-kind="excluded"] { background: #fff0f0 !important; color: #a31515 !important; }
 
@@ -285,7 +288,7 @@ html:not(.ebay-helper-reveal-filtered) [data-ebay-helper-filtered] {
 
 #ebay-laptop-helper-item-panel .ebay-helper-item-row {
   display: grid !important;
-  grid-template-columns: 82px minmax(0, 1fr) !important;
+  grid-template-columns: 88px minmax(0, 1fr) !important;
   gap: 8px !important;
   padding: 4px 0 !important;
 }
@@ -305,11 +308,20 @@ html:not(.ebay-helper-reveal-filtered) [data-ebay-helper-filtered] {
   overflow-wrap: anywhere !important;
 }
 
-#ebay-laptop-helper-item-panel .ebay-helper-key-facts .ebay-helper-item-row-value {
-  display: -webkit-box !important;
-  -webkit-line-clamp: 3 !important;
-  -webkit-box-orient: vertical !important;
-  overflow: hidden !important;
+#ebay-laptop-helper-item-panel .ebay-helper-key-facts .ebay-helper-item-row-value { font-weight: 700 !important; }
+
+#ebay-laptop-helper-item-panel .ebay-helper-item-row-entry {
+  position: relative !important;
+  padding-left: 11px !important;
+}
+
+#ebay-laptop-helper-item-panel .ebay-helper-item-row-entry + .ebay-helper-item-row-entry { margin-top: 4px !important; }
+
+#ebay-laptop-helper-item-panel .ebay-helper-item-row-entry::before {
+  content: "•" !important;
+  position: absolute !important;
+  left: 0 !important;
+  color: #8b98ab !important;
 }
 
 #ebay-laptop-helper-item-panel .ebay-helper-review {
@@ -368,15 +380,306 @@ html:not(.ebay-helper-reveal-filtered) [data-ebay-helper-filtered] {
 #ebay-laptop-helper-item-panel textarea { resize: vertical !important; }
 
 #ebay-laptop-helper-item-panel .ebay-helper-full-description {
-  max-height: 320px !important;
+  max-height: 420px !important;
+  margin-top: 8px !important;
   overflow: auto !important;
-  padding: 8px 10px !important;
-  border-radius: 7px !important;
+  padding: 10px 12px !important;
+  border: 1px solid #e6ebf2 !important;
+  border-radius: 8px !important;
   background: #f8fafc !important;
-  color: #26334a !important;
+  font-size: 12.5px !important;
+  line-height: 1.5 !important;
+}
+
+/* What the seller's words mean for the buyer: warnings with quotes. */
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention {
+  margin-top: 9px !important;
+  padding: 8px 10px !important;
+  border-radius: 8px !important;
+  background: #fff7e6 !important;
+}
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention[data-level="bad"] { background: #fff3f3 !important; }
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention-title {
+  margin-bottom: 3px !important;
+  color: #7a4b00 !important;
   font-size: 12px !important;
-  white-space: pre-wrap !important;
+  font-weight: 700 !important;
+}
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention[data-level="bad"] .ebay-helper-attention-title { color: #a31515 !important; }
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention-item {
+  appearance: none !important;
+  display: block !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 4px 0 4px 10px !important;
+  border: 0 !important;
+  border-left: 3px solid #e0a100 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  color: #26334a !important;
+  font: 12px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif !important;
+  text-align: left !important;
+}
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention-item + .ebay-helper-attention-item { margin-top: 4px !important; }
+#ebay-laptop-helper-item-panel .ebay-helper-attention-item[data-kind="bad"] { border-left-color: #c62828 !important; }
+#ebay-laptop-helper-item-panel button.ebay-helper-attention-item { cursor: pointer !important; }
+#ebay-laptop-helper-item-panel button.ebay-helper-attention-item:hover { background: rgba(23, 32, 51, 0.05) !important; }
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention-item strong {
+  display: block !important;
+  font-weight: 700 !important;
+}
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention-quote {
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  color: #55617a !important;
   overflow-wrap: anywhere !important;
+}
+
+#ebay-laptop-helper-item-panel .ebay-helper-attention .ebay-helper-review {
+  margin-top: 4px !important;
+  padding-top: 0 !important;
+  border-top: 0 !important;
+}
+
+/* Structured seller description, shared by the panel and the reading window. */
+
+.ebay-helper-doc,
+.ebay-helper-doc * { box-sizing: border-box !important; }
+
+.ebay-helper-doc {
+  color: #26334a !important;
+  font: inherit !important;
+  overflow-wrap: anywhere !important;
+  text-align: left !important;
+}
+
+.ebay-helper-doc > * + * { margin-top: 0.75em !important; }
+.ebay-helper-doc > .ebay-helper-doc-heading + * { margin-top: 0.35em !important; }
+
+.ebay-helper-doc-heading {
+  color: #0d2f5e !important;
+  font-size: 1.1em !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+}
+
+.ebay-helper-doc > * + .ebay-helper-doc-heading { margin-top: 1.2em !important; }
+
+.ebay-helper-doc-line {
+  margin: 0 !important;
+  padding: 0 !important;
+  color: inherit !important;
+  font: inherit !important;
+}
+
+.ebay-helper-doc-line + .ebay-helper-doc-line { margin-top: 0.2em !important; }
+
+.ebay-helper-doc-item {
+  display: flex !important;
+  gap: 0.55em !important;
+  padding: 0.12em 0 !important;
+}
+
+.ebay-helper-doc-marker {
+  flex: none !important;
+  min-width: 0.9em !important;
+  color: #7a889e !important;
+  font-weight: 700 !important;
+}
+
+.ebay-helper-doc-marker[data-kind="ok"] { color: #14853b !important; }
+.ebay-helper-doc-marker[data-kind="no"] { color: #c62828 !important; }
+.ebay-helper-doc-marker[data-kind="warn"] { color: #b26a00 !important; }
+.ebay-helper-doc-text { min-width: 0 !important; }
+.ebay-helper-doc-label { color: #172033 !important; font-weight: 700 !important; }
+
+.ebay-helper-doc [data-depth="1"] { margin-left: 1.5em !important; }
+.ebay-helper-doc [data-depth="2"] { margin-left: 3em !important; }
+.ebay-helper-doc [data-depth="3"] { margin-left: 4.5em !important; }
+.ebay-helper-doc [data-depth="4"] { margin-left: 6em !important; }
+
+.ebay-helper-doc-table {
+  overflow: hidden !important;
+  border: 1px solid #e1e7ef !important;
+  border-radius: 7px !important;
+  background: #fff !important;
+}
+
+.ebay-helper-doc-pair {
+  display: grid !important;
+  grid-template-columns: minmax(88px, 36%) minmax(0, 1fr) !important;
+}
+
+.ebay-helper-doc-pair + .ebay-helper-doc-pair { border-top: 1px solid #edf1f6 !important; }
+
+.ebay-helper-doc-key,
+.ebay-helper-doc-value { padding: 0.35em 0.7em !important; }
+
+.ebay-helper-doc-key {
+  background: #f4f7fb !important;
+  color: #4a5a72 !important;
+  font-weight: 600 !important;
+}
+
+.ebay-helper-doc-scroll { overflow-x: auto !important; }
+
+.ebay-helper-doc-grid {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  background: #fff !important;
+}
+
+.ebay-helper-doc-grid td,
+.ebay-helper-doc-grid th {
+  padding: 0.35em 0.6em !important;
+  border: 1px solid #e1e7ef !important;
+  color: inherit !important;
+  font: inherit !important;
+  text-align: left !important;
+  vertical-align: top !important;
+  overflow-wrap: normal !important;
+}
+
+.ebay-helper-doc-grid th { background: #f4f7fb !important; font-weight: 700 !important; }
+
+/* Lines behind the warnings. */
+.ebay-helper-doc-line[data-mark],
+.ebay-helper-doc-item[data-mark] { padding: 0.2em 0.6em !important; border-radius: 0 5px 5px 0 !important; }
+.ebay-helper-doc [data-mark] { box-shadow: -3px 0 0 #e0a100, inset 0 0 0 99px rgba(224, 161, 0, 0.09) !important; }
+.ebay-helper-doc [data-mark="bad"] { box-shadow: -3px 0 0 #c62828, inset 0 0 0 99px rgba(198, 40, 40, 0.07) !important; }
+.ebay-helper-doc [data-focused] { outline: 2px solid #1565c0 !important; outline-offset: 2px !important; }
+
+.ebay-helper-doc-columns {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+  gap: 24px !important;
+}
+
+.ebay-helper-doc-columns > :first-child { color: #6a768a !important; }
+
+.ebay-helper-doc > .ebay-helper-doc-columns[data-kind="h"] { margin-top: 1.2em !important; }
+.ebay-helper-doc > .ebay-helper-doc-columns[data-kind="h"] + * { margin-top: 0.35em !important; }
+.ebay-helper-doc > .ebay-helper-doc-columns[data-joined] { margin-top: 0.15em !important; }
+.ebay-helper-doc > .ebay-helper-doc-columns[data-kind="kv"][data-joined] { margin-top: -1px !important; }
+.ebay-helper-doc-columns[data-kind="kv"] > * { border-radius: 0 !important; }
+.ebay-helper-doc-columns[data-kind="kv"] .ebay-helper-doc-pair { height: 100% !important; }
+
+/* Reading window */
+
+#ebay-laptop-helper-reader {
+  box-sizing: border-box !important;
+  width: min(860px, calc(100vw - 32px)) !important;
+  max-width: none !important;
+  height: min(900px, calc(100vh - 48px)) !important;
+  max-height: none !important;
+  margin: auto !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: #fff !important;
+  color: #172033 !important;
+  box-shadow: 0 18px 60px rgba(10, 20, 40, 0.35) !important;
+  font: 15px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif !important;
+}
+
+#ebay-laptop-helper-reader[open] { display: flex !important; flex-direction: column !important; }
+#ebay-laptop-helper-reader[data-wide="true"] { width: min(1240px, calc(100vw - 32px)) !important; }
+#ebay-laptop-helper-reader::backdrop { background: rgba(15, 25, 45, 0.5) !important; }
+
+#ebay-laptop-helper-reader .ebay-helper-reader-bar {
+  display: flex !important;
+  flex: none !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 12px 16px !important;
+  border-bottom: 1px solid #e3e8ef !important;
+  background: #f8fafc !important;
+}
+
+#ebay-laptop-helper-reader .ebay-helper-reader-title {
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  flex: 1 1 240px !important;
+  min-width: 0 !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+}
+
+#ebay-laptop-helper-reader .ebay-helper-reader-modes {
+  display: flex !important;
+  padding: 2px !important;
+  border-radius: 9px !important;
+  background: #e7ecf3 !important;
+}
+
+#ebay-laptop-helper-reader button {
+  appearance: none !important;
+  min-height: 32px !important;
+  margin: 0 !important;
+  padding: 5px 12px !important;
+  border: 1px solid #c9d3e0 !important;
+  border-radius: 8px !important;
+  background: #fff !important;
+  color: #26334a !important;
+  font: 600 13px/1.2 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif !important;
+  cursor: pointer !important;
+}
+
+#ebay-laptop-helper-reader button:hover { background: #eef2f7 !important; }
+
+#ebay-laptop-helper-reader .ebay-helper-reader-mode {
+  min-height: 28px !important;
+  border-color: transparent !important;
+  background: none !important;
+}
+
+#ebay-laptop-helper-reader .ebay-helper-reader-mode[aria-pressed="true"] {
+  background: #fff !important;
+  color: #174f99 !important;
+  box-shadow: 0 1px 3px rgba(23, 32, 51, 0.18) !important;
+}
+
+#ebay-laptop-helper-reader .ebay-helper-reader-status {
+  flex: none !important;
+  padding: 6px 16px !important;
+  background: #edf4ff !important;
+  color: #174f99 !important;
+  font-size: 13px !important;
+}
+
+#ebay-laptop-helper-reader .ebay-helper-reader-status[data-error="true"] { background: #fff0f0 !important; color: #a31515 !important; }
+#ebay-laptop-helper-reader .ebay-helper-reader-status:empty { display: none !important; }
+
+#ebay-laptop-helper-reader .ebay-helper-reader-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  padding: 20px 28px 36px !important;
+  overflow: auto !important;
+}
+
+#ebay-laptop-helper-reader :focus-visible {
+  outline: 2px solid #1565c0 !important;
+  outline-offset: 2px !important;
+}
+
+@media (max-width: 640px) {
+  #ebay-laptop-helper-reader .ebay-helper-reader-body { padding: 14px 16px 28px !important; }
+  .ebay-helper-doc-columns { grid-template-columns: minmax(0, 1fr) !important; gap: 4px !important; }
 }
 
 #ebay-laptop-helper-item-panel summary:focus-visible,

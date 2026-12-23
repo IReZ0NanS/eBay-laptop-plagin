@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../core.js');
+require('../description-text.js');
 require('../inspection.js');
 const core = globalThis.EbayLaptopCore;
 const inspection = globalThis.EbayLaptopInspection;
@@ -11,12 +12,6 @@ test('analog search preserves model after CPU and excludes GPU memory', () => {
   const query=core.buildEbaySoldSearchQuery('Lenovo Legion RTX 3060 6GB 16GB RAM 512GB SSD');
   assert.match(query,/16GB 512GB/);
   assert.doesNotMatch(query,/\b6GB\b/);
-});
-test('facts after Specifications are retained and decimal GHz stays intact', () => {
-  const info=core.extractSellerDescriptionInfo('Specifications:\nProcessor: Intel Core i5 4.6 GHz\nBattery is dead.\nScreen has cracks.');
-  assert.match(info.battery.join(' '),/dead/);
-  assert.match(info.highlights.join(' '),/cracks/);
-  assert.match(info.specs[0].value,/4\.6 GHz/);
 });
 test('conflicting sources are identified without treating missing facts as zero', () => {
   const result=inspection.inspect([{kind:'title',label:'Title',text:'Dell 16GB RAM 512GB SSD'}, {kind:'specifics',label:'eBay',text:'RAM: 8 GB\nStorage: 512 GB'}, {kind:'description',label:'Seller',text:'RAM removed'}]);
@@ -36,7 +31,7 @@ test('common abbreviated RAM/SSD title and model-only search are recognized', ()
 
 test('battery percentage at the end of a sentence counts as supplied information', () => {
   const result = inspection.inspect([{kind:'description',label:'Seller',text:'Battery report shows 90%. Original charger included.'}]);
-  assert.equal(result.checks.find(check => check.label === 'Батарея').found, true);
+  assert.equal(result.checks.find(check => check.key === 'battery').status, 'good');
 });
 
 test('old settings retain active features and discard retired options', () => {
@@ -85,19 +80,19 @@ test('foreign-currency listings use eBay approximate USD only', () => {
   assert.equal(core.parseShippingUsd('C $20.00 shipping'),null);
 });
 
+test('a shipping restriction is explained instead of a missing price', () => {
+  assert.deepEqual(core.parseShippingRestriction('Shipping: Does not ship to Ukraine. See details for shipping'),{place:'Ukraine',certain:true});
+  assert.deepEqual(core.parseShippingRestriction('May not ship to United Kingdom See details'),{place:'United Kingdom',certain:false});
+  assert.equal(core.parseShippingRestriction('Free shipping to Ukraine'),null);
+  assert.match(core.shippingLabel({known:false,restriction:{place:'Ukraine',certain:true}}),/Україна.*не надсилає/);
+});
+
 test('one or two digits after a single separator are decimals', () => {
   assert.equal(core.parseUsdPrice('$12,5').minUsd,12.5);
   assert.equal(core.parseUsdPrice('$1.5').minUsd,1.5);
   assert.equal(core.parseUsdPrice('$1,299').minUsd,1299);
   assert.equal(core.parseUsdPrice('$1.299,99').minUsd,1299.99);
   assert.equal(core.parseUsdPrice('$1,234,567').minUsd,1234567);
-});
-
-test('seller description lines are classified once', () => {
-  const info=core.extractSellerDescriptionInfo('Condition: Used, works great. Small scratch on lid.\nSpecifications:\nDisplay: 14" FHD screen\nBattery: 85% health');
-  assert.deepEqual(info.highlights,['Used, works great.','Small scratch on lid.']);
-  assert.deepEqual(info.battery,['Battery: 85% health']);
-  assert.equal(info.specs.length,2);
 });
 
 test('a bare RAM/storage pair in a title provides both values', () => {
@@ -108,6 +103,8 @@ test('a bare RAM/storage pair in a title provides both values', () => {
 test('hiding options are off unless explicitly enabled', () => {
   assert.equal(core.sanitizeSettings({}).hideRed,false);
   assert.equal(core.sanitizeSettings({hideRed:'yes'}).hideRed,false);
+  assert.equal(core.sanitizeSettings({}).autoTranslate,false);
+  assert.equal(core.sanitizeSettings({autoTranslate:true}).autoTranslate,true);
   assert.equal(core.sanitizeSettings({hideRed:true,hideExcluded:true}).hideExcluded,true);
 });
 

@@ -35,13 +35,15 @@ async function loadPopup(popup) {
   await popup.addStyleTag({path:path.join(root,'popup.css')});
   await popup.addScriptTag({path:path.join(root,'core.js')}); await popup.addScriptTag({path:path.join(root,'popup.js')});
 }
-(async()=>{
-  const browser=await chromium.launch(launchOptions());
-  const errors=[];
-  try {
-    const context=await browser.newContext({viewport:{width:1100,height:900}});
-    const page=await context.newPage(); page.on('pageerror',e=>errors.push(e.message));
-    await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<main id="mainContent"></main><header id="unrelated"></header>'}));
+// Every part has its own browser context, so the parts run at the same time.
+async function openContext(browser,errors) {
+  const context=await browser.newContext({viewport:{width:1100,height:900}});
+  const page=await context.newPage(); page.on('pageerror',e=>errors.push(e.message));
+  await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<main id="mainContent"></main><header id="unrelated"></header>'}));
+  return {context,page};
+}
+async function catalogScenarios(browser,errors) {
+    const {page}=await openContext(browser,errors);
     await page.goto('https://www.ebay.com/sch/i.html');
     await page.setContent(fs.readFileSync(path.join(root,'tests/fixture.html'),'utf8').replace(/<script[\s\S]*?<\/script>/g,''));
     await storage(page,{markNewItems:true,showRiskBadges:true});
@@ -124,7 +126,17 @@ async function loadPopup(popup) {
     assert.equal(await badge.count(),0);
     assert.equal(await excludedCard.isVisible(),true);
     ok('hiding red and excluded cards with a temporary reveal badge');
-
+    await page.evaluate(()=>{
+      const card=(id,condition)=>'<li class="brwrvr__item-card" id="'+id+'"><div><a href="https://www.ebay.com/itm/22345678902'+(id==='parts-card'?1:2)+'"><div role="heading" class="s-card__title"><span>Lenovo ThinkPad T14</span></div></a><div class="s-card__subtitle"><span>'+condition+'</span></div><span class="s-card__price">$100.00</span></div></li>';
+      document.querySelector('ul').insertAdjacentHTML('beforeend',card('parts-card','Parts Only')+card('used-card','Pre-Owned'));
+      auditSettings({excludedKeywords:'parts'});
+    }); await wait(page);
+    assert.ok(await page.locator('#parts-card').evaluate(el=>el.classList.contains('ebay-helper-excluded')));
+    assert.ok(await page.locator('#used-card').evaluate(el=>!el.classList.contains('ebay-helper-excluded')));
+    ok('the condition line of a card is checked for unwanted words');
+}
+async function itemScenarios(browser,errors) {
+    const {page}=await openContext(browser,errors);
     await page.goto('https://www.ebay.com/itm/123456789012');
     await page.setContent(fs.readFileSync(path.join(root,'tests/item-fixture.html'),'utf8').replace(/<script[\s\S]*?<\/script>/g,''));
     await storage(page); await install(page); await page.waitForSelector('#ebay-laptop-helper-item-panel');
@@ -146,7 +158,7 @@ async function loadPopup(popup) {
     ok('edited search, focus and links survive panel updates');
     assert.match(await panel.locator('.ebay-helper-item-breakdown').textContent(),/\$249\.99 \+ доставка \$25$/);
     assert.equal(await panel.locator('.ebay-helper-checks .ebay-helper-chip').count(),5);
-    assert.match(await panel.locator('[data-section="questions"] summary').textContent(),/2 пункти/);
+    assert.match(await panel.locator('[data-section="questions"] summary').textContent(),/1 пункт$/);
     await panel.locator('[data-section="questions"] summary').click();
     const draft=panel.getByRole('textbox',{name:'Питання продавцю — можна редагувати й скопіювати'});
     assert.match(await draft.inputValue(),/Hello!/);
@@ -160,8 +172,9 @@ async function loadPopup(popup) {
     await panel.getByRole('button',{name:'Перекласти',exact:true}).click();
     await page.waitForSelector('button[aria-pressed="true"]');
     assert.match(await panel.locator('[data-section="facts"]').textContent(),/UK:/);
-    assert.match(await panel.locator('.ebay-helper-key-facts').textContent(),/UK:/);
-    assert.match(await panel.locator('.ebay-helper-full-description').textContent(),/^UK:/);
+    assert.match(await panel.locator('.ebay-helper-key-facts').textContent(),/Ryzen 5 7535U · RAM 8 GB · 512 GB/);
+    assert.match(await panel.locator('.ebay-helper-full-description').textContent(),/UK: Lenovo Yoga 7 16" laptop/);
+    assert.equal(await panel.locator('.ebay-helper-doc-pair').first().locator('.ebay-helper-doc-key').textContent(),'Стан');
     await panel.getByRole('button',{name:'Оригінал',exact:true}).click(); await wait(page);
     assert.doesNotMatch(await panel.locator('[data-section="facts"]').textContent(),/UK:/);
     assert.match(await panel.locator('.ebay-helper-full-description').textContent(),/very little wear/);
@@ -177,7 +190,7 @@ async function loadPopup(popup) {
       document.querySelector('#mainContent').append(section);
     }); await wait(page);
     assert.match(await panel.locator('.ebay-helper-conflict').first().textContent(),/Характеристики eBay: 16 GB/);
-    assert.match(await panel.textContent(),/Характеристики eBay: 1024 GB/);
+    assert.match(await panel.textContent(),/Характеристики eBay: 1 TB/);
     ok('current eBay item-specifics markup detects RAM and SSD conflicts');
     await page.evaluate(()=>auditSettings({showItemPagePanel:false})); await wait(page);
     assert.equal(await panel.count(),0);
@@ -192,10 +205,23 @@ async function loadPopup(popup) {
     assert.equal(await page.locator('#ebay-laptop-helper-status').count(),0);
     ok('EUR listings use eBay approximate USD price and shipping');
 
+    for (const [availability,expected] of [['available',true],['downloadable',false]]) {
+      await page.goto('https://www.ebay.com/itm/123456789012');
+      await page.setContent(fs.readFileSync(path.join(root,'tests/item-fixture.html'),'utf8').replace(/<script[\s\S]*?<\/script>/g,''));
+      await storage(page,{autoTranslate:true});
+      await page.evaluate(availability=>{window.auditCreated=0; window.Translator={availability:async()=>availability,create:async()=>{auditCreated++; return {translate:async text=>'UK: '+text};}};},availability);
+      await install(page); await page.waitForSelector('#ebay-laptop-helper-item-panel'); await page.waitForTimeout(700);
+      assert.equal(await page.locator('button[aria-pressed="true"]').count(),expected?1:0);
+      assert.equal(await page.evaluate(()=>auditCreated),expected?1:0);
+    }
+    ok('automatic translation starts only when the language pack is installed');
+
     await page.goto('https://www.ebay.com/mye/myebay'); await storage(page); await install(page); await wait(page);
     assert.equal(await page.locator('[data-ebay-helper-owned]').count(),0);
     ok('no waiting badge or scans on account pages');
-
+}
+async function popupScenarios(browser,errors) {
+    const {context}=await openContext(browser,errors);
     const popup=await popupPage(context,errors,{usdRate:44,markNewItems:false,showRiskBadges:false});
     await loadPopup(popup);
     assert.equal(await popup.locator('#usdRate').inputValue(),'44');
@@ -250,6 +276,12 @@ async function loadPopup(popup) {
     assert.equal(await failedPopup.locator('#usdRate').isEditable(),false);
     assert.match(await failedPopup.locator('#status').textContent(),/Не вдалося прочитати/);
     ok('failed initial settings read cannot overwrite saved preferences');
+}
+(async()=>{
+  const browser=await chromium.launch(launchOptions());
+  const errors=[];
+  try {
+    await Promise.all([catalogScenarios(browser,errors),itemScenarios(browser,errors),popupScenarios(browser,errors)]);
     assert.deepEqual(errors,[]);
     console.log(`${passed} browser scenarios passed; screenshots: ${artifacts}`);
   } finally {await browser.close();}

@@ -24,6 +24,7 @@
     showConvertedPrice: true,
     showSoldSearch: true,
     showItemPagePanel: true,
+    autoTranslate: false,
     hideRed: false,
     hideExcluded: false
   });
@@ -68,6 +69,7 @@
       showConvertedPrice: source.showConvertedPrice !== false,
       showSoldSearch: source.showSoldSearch !== false,
       showItemPagePanel: source.showItemPagePanel !== false,
+      autoTranslate: source.autoTranslate === true,
       hideRed: source.hideRed === true,
       hideExcluded: source.hideExcluded === true
     };
@@ -182,6 +184,13 @@
     return null;
   }
 
+  // "Does not ship to Ukraine. See details" -> { place: "Ukraine", certain: true }
+  function parseShippingRestriction(text) {
+    const match = String(text || "").replace(/\s+/g, " ")
+      .match(/\b([Dd]oes not|[Dd]oesn['’]t|[Mm]ay not) (?:ship|deliver|post) to ([\p{Lu}][\p{L}'’ -]{2,40}?)(?=\s*(?:\.|,|$)|\s+See\b)/u);
+    return match ? { place: match[2].trim(), certain: match[1].toLowerCase() !== "may not" } : null;
+  }
+
   function calculateTotalUah(usdPrice, settings, shippingUsd = 0) {
     const safe = sanitizeSettings(settings);
     const safePrice = Number(usdPrice);
@@ -221,6 +230,10 @@
   }
 
   function shippingLabel(shipping, unknownLabel = "доставку не знайдено — у формулі використано $0") {
+    if (!shipping?.known && shipping?.restriction) {
+      const { place, certain } = shipping.restriction;
+      return `доставка невідома: сюди (${place === "Ukraine" ? "Україна" : place}) ${certain ? "продавець не надсилає" : "можуть не надіслати"}`;
+    }
     if (!shipping?.known) return unknownLabel;
     return shipping.isFree ? "безкоштовна доставка" : `доставка $${formatUsd(shipping.usd)}`;
   }
@@ -231,12 +244,13 @@
   }
 
   // Price tier and keyword signals shared by catalog cards and the item panel.
-  function evaluateListing(title, price, shipping, settings) {
+  // condition is eBay's own line on a card, e.g. "Parts Only"; it can only exclude a listing.
+  function evaluateListing(title, price, shipping, settings, condition = "") {
     const totalUah = calculateTotalUah(price.maxUsd, settings, shipping?.usd || 0);
     return {
       tier: classifyTotalUah(totalUah, settings),
       preferred: matchesKeywords(title, settings.preferredKeywords),
-      excluded: matchesKeywords(title, settings.excludedKeywords)
+      excluded: matchesKeywords(title, settings.excludedKeywords) || matchesKeywords(condition, settings.excludedKeywords)
     };
   }
 
@@ -336,141 +350,6 @@
     return buildEbaySoldSearchUrlFromQuery(buildEbaySoldSearchQuery(title));
   }
 
-  function extractSellerDescriptionInfo(text) {
-    const source = String(text || "")
-      .replace(/\r/g, "\n")
-      .replace(/[\u00a0\u202f]/g, " ");
-    const lines = source
-      .split(/\n+/)
-      .map((line) => line.replace(/^[\s\-*•●▪]+|\s+$/g, "").replace(/\s+/g, " ").trim())
-      .filter(Boolean)
-      .filter((line) => !/^(?:item description from the seller|about this item|seller assumes all responsibility for this listing|see full description)$/i.test(line));
-
-    const result = {
-      highlights: [],
-      battery: [],
-      power: [],
-      included: [],
-      notIncluded: [],
-      specs: []
-    };
-
-    function addUnique(list, value, limit = 8) {
-      const cleaned = String(value || "").replace(/\s+/g, " ").trim();
-      if (!cleaned || cleaned.length > 700 || list.length >= limit) return;
-      const normalized = cleaned.toLocaleLowerCase();
-      if (!list.some((item) => String(item).toLocaleLowerCase() === normalized)) list.push(cleaned);
-    }
-
-    function sentences(value) {
-      const matches = String(value || "").split(/(?<=[.!?])\s+(?=[A-Z])/);
-      return matches.map((sentence) => sentence.trim()).filter(Boolean);
-    }
-
-    function classifyImportantText(value) {
-      for (const fragment of sentences(value)) {
-        if (/\b(?:battery|cycle\s+count|full\s+charge\s+capacity|design\s+capacity)\b/i.test(fragment)) {
-          addUnique(result.battery, fragment, 5);
-        }
-        if (/\b(?:charger|power\s+cord|power\s+supply|ac\s+adapter|power\s+adapter)\b/i.test(fragment)) {
-          addUnique(result.power, fragment, 5);
-        }
-        if (/\b(?:fully\s+functional|function(?:al|ality)|works?|working|wear|scratch(?:es|ed)?|scuff(?:s|ed)?|dent(?:s|ed)?|damage(?:d)?|crack(?:s|ed)?|dead\s+pixels?|keyboard|trackpad|touchpad|touchscreen|hinge|fingerprint|webcam|camera|speaker(?:s)?|display|screen|port(?:s)?)\b/i.test(fragment)) {
-          addUnique(result.highlights, fragment, 8);
-        }
-      }
-    }
-
-    function sectionHeading(line) {
-      const normalized = line.replace(/[\u2018\u2019]/g, "'");
-      const patterns = [
-        { section: "specs", pattern: /^(?:specifications?|specs)\s*:?\s*(.*)$/i },
-        { section: "included", pattern: /^(?:what'?s\s+included|what\s+is\s+included|included|in\s+the\s+box)\s*:?\s*(.*)$/i },
-        { section: "notIncluded", pattern: /^(?:what'?s\s+not\s+included|what\s+is\s+not\s+included|not\s+included|not\s+in\s+the\s+box)\s*:?\s*(.*)$/i }
-      ];
-      for (const candidate of patterns) {
-        const match = normalized.match(candidate.pattern);
-        if (match) return { section: candidate.section, remainder: match[1].trim() };
-      }
-      return null;
-    }
-
-    function addSpecValue(label, value) {
-      if (result.specs.length >= 14) return false;
-      const cleanLabel = String(label || "").trim();
-      const cleanValue = String(value || "").trim();
-      if (!cleanLabel || !cleanValue) return false;
-      const signature = `${cleanLabel}: ${cleanValue}`.toLocaleLowerCase();
-      if (!result.specs.some((spec) => `${spec.label}: ${spec.value}`.toLocaleLowerCase() === signature)) {
-        result.specs.push({ label: cleanLabel, value: cleanValue });
-      }
-      return true;
-    }
-
-    function addSpec(line) {
-      const match = line.match(/^([^:]{2,45}):\s*(.+)$/);
-      if (!match) return false;
-      addSpecValue(match[1], match[2]);
-      return true;
-    }
-
-    // Hardware lines are shown as specs; repeating them as highlights only adds noise.
-    function isHardwareSpec(line) {
-      return /^(?:processor|cpu|graphics|gpu|memory|ram|storage|display|screen|bios|operating system|os)\s*:/i.test(line);
-    }
-
-    let pendingSpecLabel = "";
-    function consumeSectionLine(section, line) {
-      if (!line) return;
-      if (section === "specs") {
-        const labelOnly = line.match(/^([^:]{2,45}):$/);
-        if (labelOnly) {
-          pendingSpecLabel = labelOnly[1].trim();
-          return;
-        }
-        if (pendingSpecLabel && !line.includes(":")) {
-          addSpecValue(pendingSpecLabel, line);
-          pendingSpecLabel = "";
-          return;
-        }
-        pendingSpecLabel = "";
-        if (!addSpec(line) || !isHardwareSpec(line)) classifyImportantText(line);
-        return;
-      }
-      if (section === "included") addUnique(result.included, line, 10);
-      if (section === "notIncluded") addUnique(result.notIncluded, line, 10);
-      classifyImportantText(line);
-    }
-
-    let section = null;
-    for (const line of lines) {
-      const heading = sectionHeading(line);
-      if (heading) {
-        section = heading.section;
-        consumeSectionLine(section, heading.remainder);
-        continue;
-      }
-
-      const conditionMatch = line.match(/^condition\s*:\s*(.+)$/i);
-      if (conditionMatch) {
-        section = null;
-        classifyImportantText(conditionMatch[1]);
-        continue;
-      }
-
-      if (/^(?:shipping|returns?|payment|warranty|terms|contact)(?:\s+(?:policy|information))?\s*:/i.test(line)) section = null;
-      if (section) {
-        consumeSectionLine(section, line);
-      } else if (isHardwareSpec(line)) {
-        addSpec(line);
-      } else {
-        classifyImportantText(line);
-      }
-    }
-
-    return result;
-  }
-
   function keywordList(value) {
     return String(value || "")
       .split(/[,;\n]/)
@@ -516,6 +395,7 @@
     parseLocalizedNumber,
     parseUsdPrice,
     parseShippingUsd,
+    parseShippingRestriction,
     calculateTotalUah,
     classifyTotalUah,
     formatUah,
@@ -533,7 +413,6 @@
     buildEbaySoldSearchQuery,
     buildEbaySoldSearchUrl,
     buildEbaySoldSearchUrlFromQuery,
-    extractSellerDescriptionInfo,
     keywordList,
     matchesKeywords,
     extractItemId

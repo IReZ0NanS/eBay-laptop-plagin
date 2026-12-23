@@ -91,40 +91,6 @@ test("keeps a discrete GPU in the sold-listings search", () => {
   );
 });
 
-test("extracts useful facts from the seller description", () => {
-  const description = `
-Condition: This unit has very little wear with only very few scratches on it. The unit is fully functional — keyboard, trackpad, touchscreen, hinge, and fingerprint reader all work properly, and the display shows no cracks or dead pixels. Battery is in decent shape — battery report shows 90%. Boots cleanly into a freshly installed Windows 11 Home.
-
-Specifications:
-Processor: AMD Ryzen 5 7535U – 6 cores / 12 threads, up to 4.6 GHz Boost, 16 MB total cache (Rembrandt)
-Graphics: AMD Radeon 600M series (integrated)
-Memory: 8 GB LPDDR5 (Quad-channel)
-Storage: 512 GB WD NVMe SSD
-Display: 16" touchscreen, 360° convertible hinge
-Operating System: Windows 11 Home, build 26200 (clean install, at OOBE)
-BIOS: LCCN25WW (04/30/2025)
-
-What's included:
-Lenovo Yoga 7 16" laptop
-Original power cord
-
-What's not included:
-No box, no manuals, no recovery media
-`;
-  const info = Core.extractSellerDescriptionInfo(description);
-
-  assert.match(info.highlights.join(" "), /fully functional/i);
-  assert.match(info.battery.join(" "), /90%/);
-  assert.match(info.power.join(" "), /original power cord/i);
-  assert.equal(info.included.length, 2);
-  assert.match(info.notIncluded.join(" "), /no box/i);
-  assert.equal(info.specs.find((spec) => spec.label === "Processor").value.includes("Ryzen 5 7535U"), true);
-  assert.equal(info.specs.find((spec) => spec.label === "Storage").value.includes("512 GB"), true);
-  assert.equal(info.specs.find((spec) => spec.label === "Operating System").value.includes("Windows 11 Home"), true);
-
-
-});
-
 test("sanitizes configurable title colors", () => {
   const colors = Core.sanitizeSettings({
     greenTitleColor: "#12AB34",

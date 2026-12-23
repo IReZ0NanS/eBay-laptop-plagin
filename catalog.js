@@ -63,6 +63,8 @@
     "[role='heading']"
   ];
 
+  const CONDITION_SELECTOR = ".s-card__subtitle, .s-item__subtitle .SECONDARY_INFO, .SECONDARY_INFO";
+
   const SEARCH_LINKS = [
     {
       attribute: "data-ebay-helper-olx",
@@ -277,6 +279,7 @@
         card,
         itemId: itemKey(card, link, titleResult.text, priceResult.price),
         title: titleResult.text,
+        condition: Dom.normalizedText(card.querySelector(CONDITION_SELECTOR)),
         titleElement: titleResult.element,
         price: priceResult.price,
         priceElement: priceResult.element,
@@ -346,8 +349,8 @@
   }
 
   function styleCard(result, settings, settingsRevision, allowFiltering) {
-    const { card, itemId, title, titleElement, price, priceElement, shipping } = result;
-    const { tier, preferred, excluded } = Core.evaluateListing(title, price, shipping, settings);
+    const { card, itemId, title, condition, titleElement, price, priceElement, shipping } = result;
+    const { tier, preferred, excluded } = Core.evaluateListing(title, price, shipping, settings, condition);
     const filtered = allowFiltering && ((settings.hideRed && tier === "red") || (settings.hideExcluded && excluded));
     const signature = JSON.stringify({
       itemId,

@@ -31,6 +31,7 @@
     "showConvertedPrice",
     "showSoldSearch",
     "showItemPagePanel",
+    "autoTranslate",
     "hideRed",
     "hideExcluded"
   ];

@@ -5,10 +5,12 @@
   const Dom = global.EbayLaptopDom;
   const Inspection = global.EbayLaptopInspection;
   const Translation = global.EbayLaptopTranslation;
+  const DescriptionText = global.EbayLaptopDescriptionText;
+  const View = global.EbayLaptopDescriptionView;
+  const { element, button } = View;
 
   const PANEL_ID = "ebay-laptop-helper-item-panel";
   const DESCRIPTION_MESSAGE_TYPE = "EBAY_LAPTOP_HELPER_SELLER_DESCRIPTION";
-  const MAX_DESCRIPTION_LENGTH = 100000;
   const MAX_CACHED_ITEMS = 10;
   const DESCRIPTION_REQUEST_INTERVAL = 2000;
 
@@ -67,22 +69,6 @@
 
   const SPECIFICS_SELECTOR = "#viTabs_0_is, .x-about-this-item, .ux-layout-section-evo__item--itemSpecifics, .ux-layout-section__item--itemSpecifics, [data-testid='ux-layout-section-evo__item--itemSpecifics']";
 
-  const SELLER_SPEC_LABELS = {
-    processor: "Процесор",
-    cpu: "Процесор",
-    graphics: "Графіка",
-    gpu: "Графіка",
-    memory: "Пам'ять",
-    ram: "Пам'ять",
-    storage: "Накопичувач",
-    display: "Дисплей",
-    screen: "Дисплей",
-    audio: "Аудіо",
-    "operating system": "ОС",
-    os: "ОС",
-    bios: "BIOS"
-  };
-
   function currentItemPageId() {
     const looksLikeItemPage = /\/itm\//i.test(location.pathname)
       || /[?&](?:item|itemid|item_id|_itemid)=/i.test(location.search);
@@ -129,43 +115,67 @@
     });
   }
 
-  function normalizeSellerDescription(text) {
-    return String(text || "")
-      .replace(/\r/g, "\n")
-      .replace(/[  ]/g, " ")
-      .replace(/[ \t]+/g, " ")
-      .replace(/\n{3,}/g, "\n\n")
-      .replace(/^\s*Item description from the seller\s*/i, "")
-      .trim()
-      .slice(0, MAX_DESCRIPTION_LENGTH);
+  // Read only when no shipping price was found: eBay says why.
+  function findShippingRestriction() {
+    return firstMatch([".ux-labels-values--shipping", ".ux-labels-values--deliverto"], 4, element => Core.parseShippingRestriction(Dom.normalizedText(element)));
   }
 
-  function findInlineSellerDescription() {
-    let best = "";
-    for (const selector of DESCRIPTION_SELECTORS) {
-      const candidates = Array.from(document.querySelectorAll(selector)).slice(0, 12);
-      for (const element of candidates) {
-        if (Dom.isOwned(element)) continue;
-        const text = normalizeSellerDescription(element.innerText || element.textContent || "");
-        if (text.length > best.length) best = text;
-      }
+  // Reads the seller text placed directly on the item page; modern listings keep it in a frame instead.
+  function readInlineDescription() {
+    let best = null;
+    const seen = new Set();
+    for (const element of document.querySelectorAll(DESCRIPTION_SELECTORS.join(","))) {
+      if (seen.size >= 12) break;
+      if (seen.has(element) || Dom.isOwned(element)) continue;
+      seen.add(element);
+      const length = Dom.normalizedText(element).length;
+      if (length > (best?.length || 0)) best = { element, length };
     }
-    return best;
+    return best ? DescriptionText.fromElement(best.element) : [];
   }
 
-  function itemPageSpecifics() {
+  function inlineDescriptionKey() {
+    const elements = Array.from(document.querySelectorAll(DESCRIPTION_SELECTORS.join(","))).slice(0, 12);
+    return Core.stableHash(elements.map(element => element.textContent || "").join("|"));
+  }
+
+  // Value of an item-specifics row without eBay's help bubbles, buttons and shortened duplicates.
+  function specificValue(cell) {
+    const copy = cell.cloneNode(true);
+    const full = Array.from(copy.querySelectorAll("[data-testid='text']")).map(Dom.normalizedText).sort((first, second) => second.length - first.length)[0];
+    if (full) return full;
+    copy.querySelectorAll(".ux-bubble-help, [role='tooltip'], .clipped, button").forEach(element => element.remove());
+    return Dom.normalizedText(copy);
+  }
+
+  // Returns eBay's structured fields and, separately, the seller notes.
+  function readSpecifics() {
     const sections = Array.from(document.querySelectorAll(SPECIFICS_SELECTOR));
-    const rows = new Set(sections.flatMap(section => Array.from(section.querySelectorAll("dl dt"))));
-    if (rows.size) return Array.from(rows).map(label => {
-      const value = label.nextElementSibling;
-      return value?.tagName === "DD" ? `${Dom.normalizedText(label)}: ${Dom.normalizedText(value)}` : "";
-    }).filter(Boolean).join("\n");
-    return sections.map(section => section.innerText || section.textContent || "").join("\n");
+    const labels = new Set(sections.flatMap(section => Array.from(section.querySelectorAll("dl dt"))));
+    const rows = [];
+    let notes = "";
+    for (const label of labels) {
+      const cell = label.nextElementSibling;
+      if (cell?.tagName !== "DD") continue;
+      const name = Dom.normalizedText(label).replace(/\s*:$/, "");
+      const value = specificValue(cell);
+      if (!name || !value) continue;
+      if (/^seller notes$/i.test(name)) notes = value.replace(/^[“"]|[”"]$/g, "").trim();
+      else rows.push(`${name}: ${value}`);
+    }
+    if (!labels.size) return { text: sections.map(section => section.innerText || section.textContent || "").join("\n"), notes };
+    return { text: rows.join("\n"), notes };
   }
 
-  function descriptionSignature(text) {
-    const value = String(text || "");
-    return `${value.length}|${Core.stableHash(value)}`;
+  // eBay's own return terms matter only when the seller refuses returns.
+  function readReturnTerms() {
+    const text = Dom.normalizedText(document.querySelector(".ux-labels-values--returns"));
+    return /\b(?:does not accept returns|no returns|returns not accepted)\b/i.test(text) ? "Seller does not accept returns" : "";
+  }
+
+  // A listing with a RAM/SSD selector has no single configuration to compare.
+  function hasVariations() {
+    return Boolean(document.querySelector(".x-msku-evo, .x-msku__select-box, .x-sku, [data-testid='x-msku'], [data-testid='x-sku']"));
   }
 
   function isTrustedDescriptionOrigin(origin) {
@@ -178,28 +188,13 @@
     }
   }
 
-  function sellerSpecLabel(label) {
-    const key = String(label || "").trim().toLocaleLowerCase();
-    return SELLER_SPEC_LABELS[key] || String(label || "Характеристика").slice(0, 45);
-  }
-
-  function usefulDescriptionInfoCount(info) {
-    return info.highlights.length
-      + info.battery.length
-      + info.power.length
-      + info.included.length
-      + info.notIncluded.length
-      + info.specs.length;
-  }
+  const ERROR_MESSAGES = {
+    "api-unavailable": "Вбудований перекладач недоступний у цьому браузері або контексті сторінки. Перевірте оновлення Chrome; оригінал опису залишився.",
+    "language-pair-unavailable": "Chrome не вміє перекладати з мови цього опису на українську на цьому комп'ютері."
+  };
 
   function translationErrorMessage(error) {
-    if (error?.code === "api-unavailable") {
-      return "Вбудований перекладач недоступний у цьому браузері або контексті сторінки. Перевірте оновлення Chrome; оригінал опису залишився.";
-    }
-    if (error?.code === "language-pair-unavailable") {
-      return "Вбудований переклад з англійської на українську недоступний на цьому комп'ютері.";
-    }
-    return "Не вдалося перекласти опис. Оригінал залишився без змін — спробуйте ще раз.";
+    return ERROR_MESSAGES[error?.code] || "Не вдалося перекласти опис. Оригінал залишився без змін — спробуйте ще раз.";
   }
 
   // Ukrainian plural: forms are [1 факт, 2 факти, 5 фактів].
@@ -211,18 +206,14 @@
     return `${count} ${many}`;
   }
 
-  function element(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function appendRow(container, label, value, extraClass = "") {
+  // One value is a line of text, several values are a list.
+  function appendRow(container, label, values, extraClass = "") {
+    const list = Array.isArray(values) ? values : [values];
     const row = element("div", `ebay-helper-item-row${extraClass ? ` ${extraClass}` : ""}`);
-    const valueElement = element("span", "ebay-helper-item-row-value", value);
-    valueElement.title = value;
-    row.append(element("span", "ebay-helper-item-row-label", label), valueElement);
+    const value = element("div", "ebay-helper-item-row-value");
+    if (list.length === 1) value.textContent = list[0];
+    else for (const text of list) value.append(element("div", "ebay-helper-item-row-entry", text));
+    row.append(element("div", "ebay-helper-item-row-label", label), value);
     container.append(row);
   }
 
@@ -239,60 +230,58 @@
     return details;
   }
 
-  function button(label, className = "ebay-helper-button") {
-    const node = element("button", className, label);
-    node.type = "button";
-    return node;
-  }
-
-  async function copyText(textarea) {
-    try {
-      await navigator.clipboard.writeText(textarea.value);
-    } catch {
-      textarea.focus();
-      textarea.select();
-      document.execCommand("copy");
-    }
-  }
-
   const TIER_LABELS = { green: "Зелена зона", yellow: "Жовта зона", red: "Червона зона" };
+  const CHECK_ICONS = { good: "✓", partial: "✓", warn: "!", bad: "✕", unknown: "?" };
+  const VISIBLE_WARNINGS = 4;
 
   function create({ getSettings, requestScan }) {
-    const sellerDescriptions = new Map();
-    const frameDescriptions = new Set();
-    // Per item: the translated facts and full description, the shown mode and a running job.
+    // itemId -> { blocks, images, signature, fromFrame }
+    const descriptions = new Map();
+    // itemId -> { signature, translate, complete, failed }; the shown mode and a running job are separate.
     const translations = new Map();
     const translationModes = new Map();
     const translationJobs = new Map();
+    const autoTranslated = new Set();
+    let analysisCache = { key: "", value: null };
+    let inlineCache = { key: "" };
     let lastDescriptionRequest = 0;
+    let currentResult = null;
+
+    const reader = View.createReader({
+      onTranslate: itemId => { if (currentResult?.itemId === itemId) void translate(currentResult); }
+    });
 
     function forgetTranslation(itemId) {
       translations.delete(itemId);
       translationModes.delete(itemId);
       translationJobs.delete(itemId);
+      autoTranslated.delete(itemId);
     }
 
-    function rememberSellerDescription(itemId, text) {
-      const previous = sellerDescriptions.get(itemId);
-      sellerDescriptions.set(itemId, text);
-      while (sellerDescriptions.size > MAX_CACHED_ITEMS) {
-        const oldest = sellerDescriptions.keys().next().value;
-        sellerDescriptions.delete(oldest);
-        frameDescriptions.delete(oldest);
+    function rememberDescription(itemId, description) {
+      const text = DescriptionText.toText(description.blocks);
+      const signature = `${text.length}|${Core.stableHash(text)}|${description.images}`;
+      const previous = descriptions.get(itemId);
+      descriptions.set(itemId, { ...description, signature });
+      while (descriptions.size > MAX_CACHED_ITEMS) {
+        const oldest = descriptions.keys().next().value;
+        descriptions.delete(oldest);
         forgetTranslation(oldest);
       }
-      if (previous !== text) forgetTranslation(itemId);
+      if (previous && previous.signature !== signature) forgetTranslation(itemId);
+      return previous?.signature !== signature;
     }
 
-    function sellerDescriptionForItem(itemId) {
-      const cached = sellerDescriptions.get(itemId);
-      if (frameDescriptions.has(itemId) && cached) return cached;
-      const inline = findInlineSellerDescription();
-      if (inline && inline !== cached) {
-        rememberSellerDescription(itemId, inline);
-        return inline;
+    function descriptionForItem(itemId) {
+      const cached = descriptions.get(itemId);
+      if (cached?.fromFrame) return cached;
+      const key = `${itemId}|${inlineDescriptionKey()}`;
+      if (inlineCache.key !== key) {
+        inlineCache = { key };
+        const blocks = readInlineDescription();
+        if (blocks.length) rememberDescription(itemId, { blocks, images: 0, fromFrame: false });
       }
-      return cached || inline;
+      return descriptions.get(itemId) || null;
     }
 
     function receiveSellerDescription(event) {
@@ -305,30 +294,58 @@
 
       const itemId = String(data.itemId || "");
       if (!/^[0-9]{9,15}$/.test(itemId) || itemId !== currentItemPageId()) return;
-      const text = normalizeSellerDescription(data.text);
-      if (!text || sellerDescriptions.get(itemId) === text) return;
-
-      rememberSellerDescription(itemId, text);
-      frameDescriptions.add(itemId);
-      requestScan(0);
+      const images = Math.min(99, Math.max(0, Math.floor(Number(data.images)) || 0));
+      const wasFrame = descriptions.get(itemId)?.fromFrame;
+      const changed = rememberDescription(itemId, { blocks: DescriptionText.sanitize(data.blocks), images, fromFrame: true });
+      if (changed || !wasFrame) requestScan(0);
     }
 
     window.addEventListener("message", receiveSellerDescription);
 
     function requestDescription(itemId) {
       const now = Date.now();
-      if (!getSettings().showItemPagePanel || frameDescriptions.has(itemId) || now - lastDescriptionRequest <= DESCRIPTION_REQUEST_INTERVAL) return;
+      if (!getSettings().showItemPagePanel || descriptions.get(itemId)?.fromFrame || now - lastDescriptionRequest <= DESCRIPTION_REQUEST_INTERVAL) return;
       lastDescriptionRequest = now;
       document.querySelectorAll("iframe").forEach(frame => {
         try {
           const origin = new URL(frame.src).origin;
+          if (!isTrustedDescriptionOrigin(origin)) return;
+          // eBay loads this frame only after scrolling to it; the panel needs the text right away.
+          if (frame.loading === "lazy") frame.loading = "eager";
           // The frame's src is its destination, not necessarily its current origin:
           // a lazy/loading frame can still be about:blank (inheriting ebay.com).
           // This data-free request may cross that transition. Responses remain
           // restricted to ebaydesc.com, this frame's window and the current item ID.
-          if (isTrustedDescriptionOrigin(origin)) frame.contentWindow?.postMessage({ type: "EBAY_HELPER_REQUEST_DESCRIPTION" }, "*");
+          frame.contentWindow?.postMessage({ type: "EBAY_HELPER_REQUEST_DESCRIPTION" }, "*");
         } catch {}
       });
+    }
+
+    // The page is scanned often, the analysis runs only when its input changes.
+    function analyse(title, description) {
+      const specifics = readSpecifics();
+      const returns = readReturnTerms();
+      const variations = hasVariations();
+      const key = JSON.stringify([title, specifics, returns, variations, description?.signature || ""]);
+      if (analysisCache.key !== key) {
+        const blocks = description?.blocks || [];
+        analysisCache = {
+          key,
+          value: {
+            id: Core.stableHash(key),
+            notes: specifics.notes,
+            info: Inspection.sellerInfo(blocks),
+            inspection: Inspection.inspect([
+              { kind: "title", label: "Назва", text: title },
+              { kind: "specifics", label: "Характеристики eBay", text: specifics.text },
+              { kind: "notes", label: "Нотатки продавця", text: specifics.notes },
+              { kind: "description", label: "Опис продавця", text: DescriptionText.toText(blocks), blocks },
+              { kind: "terms", label: "Умови eBay", text: returns }
+            ], { variations })
+          }
+        };
+      }
+      return analysisCache.value;
     }
 
     function collect(itemId) {
@@ -336,7 +353,9 @@
       const priceResult = findPrice();
       if (!titleResult || !priceResult) return null;
 
-      const sellerDescription = sellerDescriptionForItem(itemId);
+      const description = descriptionForItem(itemId);
+      const shipping = Dom.shippingInfo(findShipping());
+      if (!shipping.known) shipping.restriction = findShippingRestriction();
       return {
         itemId,
         title: titleResult.text,
@@ -344,77 +363,131 @@
         priceElement: priceResult.element,
         approximatePrice: priceResult.approximate,
         sellerPrice: priceResult.sellerPrice,
-        shipping: Dom.shippingInfo(findShipping()),
-        sellerDescription,
-        descriptionInfo: Core.extractSellerDescriptionInfo(sellerDescription),
-        inspection: Inspection.inspect([
-          { kind: "title", label: "Назва", text: titleResult.text },
-          { kind: "specifics", label: "Характеристики eBay", text: itemPageSpecifics() },
-          { kind: "description", label: "Опис продавця", text: sellerDescription }
-        ])
+        shipping,
+        description,
+        analysis: analyse(titleResult.text, description)
       };
+    }
+
+    /* ---------- Translation ---------- */
+
+    function sourceKey(result) {
+      return `${result.description?.signature || ""}|${result.analysis.id}`;
     }
 
     function translationView(result) {
-      const sourceSignature = descriptionSignature(result.sellerDescription);
+      const key = sourceKey(result);
       const cached = translations.get(result.itemId);
-      const validCache = cached?.sourceSignature === sourceSignature ? cached : null;
+      const valid = cached?.key === key ? cached : null;
       const job = translationJobs.get(result.itemId);
-      const translated = translationModes.get(result.itemId) === "translated" && Boolean(validCache);
+      const shown = translationModes.get(result.itemId) === "translated" && Boolean(valid);
       return {
-        info: translated ? validCache.info : result.descriptionInfo,
-        full: translated ? validCache.full : result.sellerDescription,
-        translated,
-        job: job?.sourceSignature === sourceSignature ? job : null
+        available: valid,
+        translated: shown,
+        translate: shown ? valid.translate : value => value,
+        job: job?.key === key ? job : null
       };
     }
 
-    function setTranslationJob(itemId, sourceSignature, state, message) {
-      translationJobs.set(itemId, { sourceSignature, state, message });
-      requestScan(0);
-    }
-
-    // One switch translates the extracted facts first, then the full description.
-    async function toggleTranslation(result) {
-      const itemId = result.itemId;
-      const sourceSignature = descriptionSignature(result.sellerDescription);
-      const cached = translations.get(itemId);
-
-      if (cached?.sourceSignature === sourceSignature) {
-        const translated = translationModes.get(itemId) === "translated";
-        translationModes.set(itemId, translated ? "original" : "translated");
-        translationJobs.delete(itemId);
-        requestScan(0);
-        return;
+    function marksOf(result) {
+      const marks = new Map();
+      for (const item of result.analysis.inspection.attention) {
+        const index = item.evidence?.block;
+        if (Number.isInteger(index) && marks.get(index) !== "bad") marks.set(index, item.status);
       }
+      return marks;
+    }
 
-      const isCurrent = () => itemId === currentItemPageId()
-        && descriptionSignature(sellerDescriptions.get(itemId)) === sourceSignature;
-      const progress = (label) => ({ completed, total }) => {
-        setTranslationJob(itemId, sourceSignature, "loading", total ? `${label} ${completed}/${total}` : `${label}…`);
-      };
+    // Short facts come first, so the useful part is readable while a long description is still in progress.
+    function factTexts(result) {
+      const { info, inspection, notes } = result.analysis;
+      return [
+        ...inspection.attention.flatMap(item => [item.evidence?.label, item.evidence?.quote]),
+        ...info.condition, ...info.battery, ...info.power, ...info.included, ...info.notIncluded,
+        ...info.specs.map(spec => spec.value),
+        notes
+      ].filter(Boolean);
+    }
 
-      setTranslationJob(itemId, sourceSignature, "loading", "Готую перекладач…");
+    function descriptionTexts(result) {
+      return (result.description?.blocks || []).flatMap(block => (block.t === "gap" ? [] : block.t === "row" ? block.c : [block.k, block.x])).filter(Boolean);
+    }
+
+    // Progress changes many times a second, so it only touches the visible labels.
+    function showProgress(itemId, job, message) {
+      job.message = message;
+      if (translationJobs.get(itemId) !== job) return;
+      const label = document.querySelector(`#${PANEL_ID} .ebay-helper-translation-toggle`);
+      if (label && label.textContent !== message) label.textContent = message;
+      reader.showStatus(message);
+    }
+
+    function isTranslatable(result) {
+      return Boolean(result.description?.blocks.length || result.analysis.notes);
+    }
+
+    async function translate(result) {
+      const itemId = result.itemId;
+      const key = sourceKey(result);
+      const running = translationJobs.get(itemId);
+      if (running?.key === key && running.state === "loading") return;
+
+      const facts = factTexts(result);
+      const texts = descriptionTexts(result);
+      const job = { key, state: "loading", message: "Готую перекладач…" };
+      const isCurrent = () => itemId === currentItemPageId() && translationJobs.get(itemId) === job;
+      const options = label => ({
+        language: Translation.detectLanguage(texts.concat(facts).join("\n")),
+        isCancelled: () => !isCurrent(),
+        onDownload: loaded => showProgress(itemId, job, `Завантаження мови ${Math.max(0, Math.min(100, Math.round(loaded * 100)))}%`),
+        onProgress: ({ completed, total }) => { if (total) showProgress(itemId, job, `${label} ${completed}/${total}`); }
+      });
+      translationJobs.set(itemId, job);
+      requestScan(0);
+
       try {
-        const translator = await Translation.getEnglishToUkrainianTranslator((loaded) => {
-          const percent = Math.max(0, Math.min(100, Math.round(loaded * 100)));
-          setTranslationJob(itemId, sourceSignature, "loading", `Завантаження ${percent}%`);
-        });
-        const info = await Translation.translateSellerDescriptionInfo(result.descriptionInfo, translator, progress("Факти"));
-        const full = await Translation.translateText(result.sellerDescription, translator, progress("Опис"));
-
+        const first = await Translation.translateTexts(facts, options("Факти"));
         if (!isCurrent()) return;
-        translations.set(itemId, { sourceSignature, info, full });
+        translations.set(itemId, { key, translate: first.translate, stage: "facts", failed: first.failed });
         translationModes.set(itemId, "translated");
+        requestScan(0);
+
+        const full = await Translation.translateTexts(texts.concat(facts), options("Опис"));
+        if (!isCurrent()) return;
+        translations.set(itemId, { key, translate: full.translate, stage: "full", failed: full.failed });
         translationJobs.delete(itemId);
       } catch (error) {
         console.warn("eBay Laptop Helper translation failed", error);
         if (!isCurrent()) return;
-        translationModes.set(itemId, "original");
-        setTranslationJob(itemId, sourceSignature, "error", translationErrorMessage(error));
-        return;
+        // Facts that are already translated stay available.
+        if (!translations.has(itemId)) translationModes.set(itemId, "original");
+        translationJobs.set(itemId, { key, state: "error", message: translationErrorMessage(error) });
       }
       requestScan(0);
+    }
+
+    function toggleTranslation(result) {
+      const cached = translationView(result).available;
+      if (!cached || cached.stage !== "full") {
+        void translate(result);
+        return;
+      }
+      translationModes.set(result.itemId, translationModes.get(result.itemId) === "translated" ? "original" : "translated");
+      requestScan(0);
+    }
+
+    // An inline text can be a fragment while the description frame is still loading.
+    function isDescriptionFinal(description) {
+      return Boolean(description) && (description.fromFrame || !document.querySelector("iframe[src*='ebaydesc.com']"));
+    }
+
+    // Runs once per item and only when the language pack is already on this computer.
+    async function autoTranslate(result) {
+      if (!getSettings().autoTranslate || !isDescriptionFinal(result.description) || !isTranslatable(result) || autoTranslated.has(result.itemId)) return;
+      autoTranslated.add(result.itemId);
+      const language = Translation.detectLanguage(descriptionTexts(result).join("\n")) || "en";
+      if (language === Translation.TARGET_LANGUAGE || !await Translation.isReady(language)) return;
+      if (currentResult?.itemId === result.itemId && !translationView(currentResult).available) void translate(currentResult);
     }
 
     function translationButton(result, view) {
@@ -428,10 +501,12 @@
         : "Перекласти факти й повний опис продавця українською за допомогою Chrome";
       node.addEventListener("click", (event) => {
         event.stopPropagation();
-        void toggleTranslation(result);
+        toggleTranslation(result);
       });
       return node;
     }
+
+    /* ---------- Panel ---------- */
 
     function appendHeader(panel, result, settings, tier) {
       const header = element("div", "ebay-helper-item-header");
@@ -456,7 +531,7 @@
       const sellerPrice = result.sellerPrice ? ` (ціна продавця ${result.sellerPrice})` : "";
       const shipping = Core.shippingLabel(result.shipping, "доставку не знайдено, враховано $0");
       const breakdown = element("div", "ebay-helper-item-breakdown", `${usdPrice}${sellerPrice} + ${shipping}`);
-      breakdown.title = `${Core.formulaTitle(settings)}${result.shipping.known ? "" : ". Перевірте доставку вручну: eBay міг ще не показати її для вашого ZIP-коду."}`;
+      breakdown.title = `${Core.formulaTitle(settings)}${result.shipping.known ? "" : ". Перевірте доставку вручну: eBay міг ще не показати її для вашої адреси."}`;
       if (!result.shipping.known) breakdown.dataset.warning = "true";
       panel.append(breakdown);
     }
@@ -494,10 +569,12 @@
           `Завершені продажі eBay: ${soldQuery}`
         ));
       }
-      if (result.sellerDescription) actions.append(translationButton(result, view));
+      if (isTranslatable(result)) actions.append(translationButton(result, view));
       panel.append(actions);
       if (view.job?.state === "error") {
         appendNotice(panel, view.job.message, "ebay-helper-translation-error").setAttribute("role", "status");
+      } else if (view.translated && view.available.failed && view.available.stage === "full") {
+        appendNotice(panel, `Не вдалося перекласти ${plural(view.available.failed, ["речення", "речення", "речень"])} — вони залишилися мовою оригіналу.`);
       }
     }
 
@@ -529,24 +606,71 @@
       panel.append(search);
     }
 
-    function appendChecks(panel, result) {
-      const inspection = result.inspection;
-      for (const conflict of inspection.conflicts) {
-        appendNotice(panel, `Суперечність — ${conflict.label}: ` + conflict.values.map(value => `${value.source}: ${value.value}`).join("; "), "ebay-helper-conflict");
-      }
+    function quoteOf(evidence, translateText) {
+      if (!evidence) return "";
+      return evidence.label ? `${translateText(evidence.label)}: ${translateText(evidence.quote)}` : translateText(evidence.quote);
+    }
 
+    function appendConfiguration(panel, result) {
+      const { config } = result.analysis.inspection;
+      const parts = [config.cpu, config.ram && (/\d/.test(config.ram) ? `RAM ${config.ram}` : "без RAM"), config.storage && (/\d/.test(config.storage) ? config.storage : "без накопичувача"), config.gpu, config.screen].filter(Boolean);
+      if (parts.length < 2) return;
+      const facts = element("div", "ebay-helper-key-facts");
+      appendRow(facts, "Комплектація", parts.join(" · "));
+      panel.append(facts);
+    }
+
+    function appendChecks(panel, result) {
       const chips = element("div", "ebay-helper-chips ebay-helper-checks");
       chips.setAttribute("aria-label", "Перевірка перед купівлею");
-      for (const check of inspection.checks) {
-        chips.append(check.found
-          ? chip(`✓ ${check.label}`, "found", "У тексті є згадка — перевірте зміст")
-          : chip(`? ${check.label}`, "missing", "Даних немає — варто спитати продавця"));
+      for (const check of result.analysis.inspection.checks) {
+        // Problems are explained right below, so their chips stay short.
+        const detailed = check.value && (check.status === "good" || check.status === "partial");
+        const text = `${CHECK_ICONS[check.status]} ${check.label}${detailed ? `: ${check.value}` : ""}`;
+        const quote = quoteOf(check.evidence, value => value);
+        const title = check.status === "unknown"
+          ? "Продавець цього не вказав — варто спитати"
+          : `${check.evidence?.source || "Опис"}: «${quote}»${check.status === "partial" ? ". Решту варто уточнити" : ""}`;
+        chips.append(chip(text, check.status, title));
       }
       panel.append(chips);
     }
 
+    // Warnings always show the seller's words, so every verdict can be verified.
+    function appendAttention(panel, result, view) {
+      const { attention, conflicts } = result.analysis.inspection;
+      for (const conflict of conflicts) {
+        appendNotice(panel, `Суперечність — ${conflict.label}: ` + conflict.values.map(value => `${value.source}: ${value.value}`).join("; "), "ebay-helper-conflict");
+      }
+      if (!attention.length) return;
+      const box = element("div", "ebay-helper-attention");
+      box.dataset.level = attention[0].status;
+      box.append(element("div", "ebay-helper-attention-title", `Зверніть увагу · ${attention.length}`));
+      const row = item => {
+        const canOpen = Number.isInteger(item.evidence?.block);
+        const node = canOpen ? button("", "ebay-helper-attention-item") : element("div", "ebay-helper-attention-item");
+        node.dataset.kind = item.status;
+        node.append(element("strong", "", item.label));
+        const quote = quoteOf(item.evidence, view.translate);
+        if (quote) node.append(element("span", "ebay-helper-attention-quote", quote));
+        node.title = canOpen ? "Показати це місце в описі" : item.evidence?.source || "";
+        if (canOpen) node.addEventListener("click", event => {
+          event.stopPropagation();
+          reader.open(readerData(result), item.evidence.block);
+        });
+        return node;
+      };
+      box.append(...attention.slice(0, VISIBLE_WARNINGS).map(row));
+      if (attention.length > VISIBLE_WARNINGS) {
+        const more = createSection("attention", `Ще ${attention.length - VISIBLE_WARNINGS}`);
+        more.append(...attention.slice(VISIBLE_WARNINGS).map(row));
+        box.append(more);
+      }
+      panel.append(box);
+    }
+
     function appendQuestions(panel, result) {
-      const questions = result.inspection.questions;
+      const questions = result.analysis.inspection.questions;
       if (!questions.length) return;
       const details = createSection("questions", `Питання продавцю англійською · ${plural(questions.length, ["пункт", "пункти", "пунктів"])}`);
       const draft = element("textarea");
@@ -556,43 +680,66 @@
         + questions.map((question, index) => `${index + 1}. ${question}`).join("\n")
         + "\n\nThank you!";
       draft.addEventListener("input", () => { draft.dataset.edited = "true"; });
-      const copy = button("Копіювати");
-      copy.addEventListener("click", async (event) => {
-        event.stopPropagation();
-        await copyText(draft);
-        copy.textContent = "Скопійовано ✓";
-        setTimeout(() => { copy.textContent = "Копіювати"; }, 1500);
-      });
-      details.append(draft, copy);
+      details.append(draft, View.copyButton("Копіювати", () => draft.value));
       panel.append(details);
     }
 
+    function appendFacts(panel, result, view) {
+      const { info, notes } = result.analysis;
+      const say = view.translate;
+      const lists = [["Стан", info.condition], ["Батарея", info.battery], ["Живлення", info.power], ["У комплекті", info.included], ["Не входить", info.notIncluded]];
+      const count = lists.reduce((sum, [, values]) => sum + values.length, 0) + info.specs.length + (notes ? 1 : 0);
+      if (!count) return;
+      const facts = createSection("facts", `Факти від продавця · ${plural(count, ["факт", "факти", "фактів"])}`);
+      if (notes) appendRow(facts, "Нотатки", DescriptionText.sentences(notes).map(say));
+      for (const [label, values] of lists) if (values.length) appendRow(facts, label, values.map(say));
+      for (const spec of info.specs) appendRow(facts, spec.label, say(spec.value));
+      panel.append(facts);
+    }
+
+    function readerData(result) {
+      const view = translationView(result);
+      const full = view.available?.stage === "full" ? view.available : null;
+      return {
+        itemId: result.itemId,
+        title: result.title,
+        blocks: result.description?.blocks || [],
+        translate: full?.translate || null,
+        job: view.job,
+        marks: marksOf(result),
+        key: `${sourceKey(result)}|${full ? "full" : ""}`
+      };
+    }
+
     function appendDescription(panel, result, view) {
-      if (!result.sellerDescription) {
-        appendNotice(panel, "Опис продавця ще завантажується. Якщо він не з'явиться, прокрутіть сторінку до Item description from the seller.", "ebay-helper-description-loading");
+      const description = result.description;
+      if (!description) {
+        appendNotice(panel, "Опис продавця завантажується…", "ebay-helper-description-loading");
+        return;
+      }
+      const { blocks, images } = description;
+      const pictures = plural(images, ["зображення", "зображення", "зображень"]);
+      if (!blocks.length) {
+        appendNotice(panel, images
+          ? `Опис складається лише з картинок (${pictures}). Текст на них плагін не читає — перегляньте їх на сторінці.`
+          : "Продавець не додав тексту до опису.", "ebay-helper-description-loading");
         return;
       }
 
-      const info = view.info;
-      const keyFacts = element("div", "ebay-helper-key-facts");
-      if (info.battery.length) appendRow(keyFacts, "Батарея", info.battery.join(" "));
-      if (info.power.length) appendRow(keyFacts, "Живлення", info.power.join(" "));
-      if (keyFacts.children.length) panel.append(keyFacts);
-
-      // Battery and charger are already shown above; the section holds everything else.
-      const count = usefulDescriptionInfoCount(info) - info.battery.length - info.power.length;
-      if (count) {
-        const title = keyFacts.children.length ? "Інші факти з опису" : "Факти з опису";
-        const facts = createSection("facts", `${title} · ${plural(count, ["факт", "факти", "фактів"])}`);
-        if (info.highlights.length) appendRow(facts, "Стан", info.highlights.join(" "));
-        if (info.included.length) appendRow(facts, "У комплекті", info.included.join("; "));
-        if (info.notIncluded.length) appendRow(facts, "Не входить", info.notIncluded.join("; "));
-        for (const spec of info.specs) appendRow(facts, sellerSpecLabel(spec.label), spec.value);
-        panel.append(facts);
-      }
-
       const full = createSection("full-description", "Повний опис продавця");
-      full.append(element("div", "ebay-helper-full-description", view.full));
+      const tools = element("div", "ebay-helper-inline");
+      const read = button("⤢ Читати у вікні");
+      read.addEventListener("click", event => {
+        event.stopPropagation();
+        reader.open(readerData(result));
+      });
+      tools.append(read, View.copyButton("Копіювати", () => DescriptionText.toText(blocks, view.translate)));
+      const body = element("div", "ebay-helper-full-description");
+      body.append(View.renderDescription(blocks, { translate: view.translated ? view.translate : null, marks: marksOf(result) }));
+      full.append(tools, body);
+      if (images && DescriptionText.toText(blocks).length < 300) {
+        full.append(element("div", "ebay-helper-muted", `Частина опису — на картинках (${pictures}); текст із них плагін не читає.`));
+      }
       panel.append(full);
     }
 
@@ -609,7 +756,10 @@
       appendKeywordSignals(panel, evaluation.preferred, evaluation.excluded);
       appendActions(panel, result, settings, view);
       appendAnalogSearch(panel, result, settings);
+      appendConfiguration(panel, result);
       appendChecks(panel, result);
+      appendAttention(panel, result, view);
+      appendFacts(panel, result, view);
       appendDescription(panel, result, view);
       appendQuestions(panel, result);
       return panel;
@@ -647,10 +797,9 @@
         price: result.price,
         sellerPrice: result.sellerPrice,
         shipping: result.shipping,
-        sellerDescription: descriptionSignature(result.sellerDescription),
-        descriptionInfo: result.descriptionInfo,
-        inspection: result.inspection,
-        view: { translated: view.translated, job: view.job },
+        source: sourceKey(result),
+        loaded: Boolean(result.description),
+        view: { translated: view.translated, stage: view.available?.stage, job: view.job?.state },
         evaluation,
         settings
       });
@@ -665,18 +814,27 @@
       const focused = existing?.contains(document.activeElement) ? document.activeElement : null;
       const focusLabel = focused?.getAttribute("aria-label");
       const selection = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : null;
-      if (existing?.dataset.itemId === result.itemId) restoreState(panel, existing);
+      const scrolled = existing?.querySelector(".ebay-helper-full-description")?.scrollTop || 0;
+      const sameItem = existing?.dataset.itemId === result.itemId;
+      if (sameItem) restoreState(panel, existing);
       existing?.remove();
       anchor.insertAdjacentElement("afterend", panel);
+      if (sameItem && scrolled) {
+        const body = panel.querySelector(".ebay-helper-full-description");
+        if (body) body.scrollTop = scrolled;
+      }
       if (focusLabel) {
         const replacement = Array.from(panel.querySelectorAll("input, textarea")).find(node => node.getAttribute("aria-label") === focusLabel);
         replacement?.focus({ preventScroll: true });
         if (replacement && selection) replacement.setSelectionRange(...selection);
       }
+      reader.update(readerData(result));
     }
 
     function clear() {
       document.getElementById(PANEL_ID)?.remove();
+      reader.close();
+      currentResult = null;
     }
 
     // Returns the item page state for the status badge: "disabled", "ready" or "loading".
@@ -691,7 +849,9 @@
         clear();
         return "loading";
       }
+      currentResult = result;
       renderPanel(result);
+      void autoTranslate(result);
       return "ready";
     }
 
