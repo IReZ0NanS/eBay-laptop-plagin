@@ -3,6 +3,9 @@
 (function initEbayLaptopPagePosition(global) {
   "use strict";
 
+  // The second copy of this script, see core.js.
+  if (global.EbayLaptopPagePosition) return;
+
   const Core = global.EbayLaptopCore;
   const RECORD_KEY = "ebay-laptop-helper:position";
   const FILTERED_ATTRIBUTE = "data-ebay-helper-filtered";
@@ -317,7 +320,8 @@
     const record = navigation?.type === "reload" ? readRecord() : null;
     if (record) {
       revealed = record.revealed === true;
-      if (record.y > 0) restoration = restore(record);
+      // Started late, the page is already on the screen and moving it would only disturb.
+      if (record.y > 0 && document.readyState === "loading") restoration = restore(record);
     }
 
     const allow = (stored) => {

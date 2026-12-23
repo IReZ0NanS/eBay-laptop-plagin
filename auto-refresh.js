@@ -1,13 +1,11 @@
-// Reloads the page on a timer. The countdown is shown in the corner of the page, on the extension icon
-// and in the settings menu; "refresh now" and pause work from the page and from the menu.
+// Reloads the page on a timer. The countdown is shown on the extension icon and in the settings menu;
+// "refresh now" and pause work from the menu. Nothing is added to the page itself.
 (function initEbayLaptopAutoRefresh(global) {
   "use strict";
 
   const Core = global.EbayLaptopCore;
-  const Dom = global.EbayLaptopDom;
   const Catalog = global.EbayLaptopCatalog;
 
-  const PILL_ID = "ebay-laptop-helper-refresh";
   const SESSION_KEY = "ebay-laptop-helper:refresh";
   const TICK = 1000;
   // A due refresh waits until the person has stopped scrolling, typing or reading a window.
@@ -87,7 +85,6 @@
     let lastActivity = -Infinity;
     let lastTyping = -Infinity;
     let draft = null;
-    let pill = null;
     let shownBadge = "";
 
     function saveSession() {
@@ -137,8 +134,6 @@
       clearInterval(timer);
       timer = null;
       scope = null;
-      if (pill) Dom.removeFromDock(pill.root);
-      pill = null;
       updateBadge({ text: "" });
     }
 
@@ -202,25 +197,6 @@
       render();
     }
 
-    function createPill() {
-      const root = document.createElement("div");
-      root.id = PILL_ID;
-      root.dataset.ebayHelperOwned = "true";
-      root.setAttribute("role", "group");
-      root.setAttribute("aria-label", "Автооновлення сторінки");
-      const button = (onClick) => {
-        const element = document.createElement("button");
-        element.type = "button";
-        element.addEventListener("click", (event) => {
-          event.stopPropagation();
-          onClick();
-        });
-        root.append(element);
-        return element;
-      };
-      return { root, now: button(refresh), pause: button(togglePause) };
-    }
-
     function describe(now) {
       const every = `Автооновлення ${intervalLabel(getSettings())}`;
       if (reloadingSince) return { state: "refreshing", text: "Оновлюю…", badge: "↻", note: every };
@@ -251,19 +227,11 @@
       if ((command === "pause" && !session.paused) || (command === "resume" && session.paused)) togglePause();
     }
 
+    // The icon belongs to the visible tab, so a hidden one has nothing to draw.
     function render() {
-      if (document.hidden || !document.body) return;
-      if (!pill) pill = createPill();
-      if (!pill.root.isConnected) Dom.addToDock(pill.root);
-      const { state, text: label, badge, note } = describe(Date.now());
+      if (document.hidden) return;
+      const { state, badge, note } = describe(Date.now());
       updateBadge({ state, text: badge, title: `eBay Laptop Helper · ${note}` });
-      const text = `↻ ${label}`;
-      const title = `${note}. Натисніть, щоб оновити зараз.`;
-      const pauseText = session.paused ? "Продовжити" : "Пауза";
-      if (pill.root.dataset.state !== state) pill.root.dataset.state = state;
-      if (pill.now.textContent !== text) pill.now.textContent = text;
-      if (pill.now.title !== title) pill.now.title = title;
-      if (pill.pause.textContent !== pauseText) pill.pause.textContent = pauseText;
     }
 
     function onActivity(event) {

@@ -1,6 +1,10 @@
 (function initEbayLaptopCore(global) {
   "use strict";
 
+  // Listed in both groups of page scripts: when the extension is reloaded while a page is loading,
+  // Chrome runs only the second group there. Normally the first copy is already in place.
+  if (global.EbayLaptopCore) return;
+
   const SETTINGS_KEY = "ebayLaptopHelperSettings";
   // eBay may show Canadian/Australian dollars and other currencies. The user
   // formula is USD-only, so those amounts are never treated as USD.

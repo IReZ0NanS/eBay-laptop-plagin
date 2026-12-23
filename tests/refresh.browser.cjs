@@ -14,7 +14,6 @@ const compareOnly = Boolean(process.argv[2]);
 const artifacts = path.resolve(process.env.AUDIT_ARTIFACTS || path.join(__dirname, '..', '..', 'audit-artifacts'));
 fs.mkdirSync(artifacts, { recursive: true });
 const SETTINGS_KEY = 'ebayLaptopHelperSettings';
-const PILL = '#ebay-laptop-helper-refresh';
 const FIRST_ID = 400000000000;
 let passed = 0;
 const ok = label => { passed += 1; console.log('PASS: ' + label); };
@@ -321,19 +320,32 @@ async function timerScenarios({ server, origin, context, control, configure, ope
     }
   };
 
+  // The page is asked the same way as the settings menu does it.
+  const tabOf = async target => {
+    await target.bringToFront();
+    return control.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+  };
+  const timerOf = (tab, command = 'status') => control.evaluate(([id, name]) => chrome.tabs.sendMessage(id, { type: 'EBAY_LAPTOP_HELPER_REFRESH', command: name }, { frameId: 0 }).catch(() => null), [tab, command]);
+  const timerStarts = async tab => {
+    for (const until = Date.now() + 8000; Date.now() < until; await delay(100)) {
+      const timer = await timerOf(tab);
+      if (timer?.active) return timer;
+    }
+    throw new Error('The timer did not start');
+  };
+
   const item = await open('/itm/400000000001');
   await item.locator('#ebay-laptop-helper-item-panel').waitFor();
+  const itemTab = await tabOf(item);
   const page = await open('/sch/i.html?_nkw=timer');
   await decorated(page);
-  assert.equal(await page.locator(PILL).count(), 0);
-  await page.bringToFront();
+  const tabId = await tabOf(page);
+  assert.equal((await timerOf(tabId)).active, false);
   await configure({ autoRefresh: true, autoRefreshEvery: 2, autoRefreshUnit: 'm' });
-  await page.locator(PILL).waitFor();
-  assert.match(await page.locator(PILL).textContent(), /↻ (?:2:00|1:5\d)Пауза/);
-  await item.bringToFront();
-  await delay(300);
-  assert.equal(await item.locator(PILL).count(), 0);
-  await page.bringToFront();
+  assert.match((await timerStarts(tabId)).text, /^(?:2:00|1:5\d)$/);
+  assert.deepEqual(await timerOf(itemTab), { active: false, kind: 'item' });
+  // The countdown lives on the icon; the page itself stays free of it.
+  assert.equal(await page.evaluate(() => Array.from(document.querySelectorAll('body > [data-ebay-helper-owned]')).length), 0);
   await page.evaluate(() => scrollTo(0, 7000));
   await delay(3200);
   const timed = await page.evaluate(() => Array.from(document.querySelectorAll('.s-card')).find(entry => entry.getBoundingClientRect().top >= 0).dataset.listingid);
@@ -342,8 +354,7 @@ async function timerScenarios({ server, origin, context, control, configure, ope
   await advance(page, 60000);
   await configure({ autoRefresh: true, autoRefreshEvery: 2, autoRefreshUnit: 'm', usdRate: 47 });
   await delay(300);
-  assert.match(await page.locator(PILL).textContent(), /↻ 0:5\d/);
-  await page.screenshot({ path: path.join(artifacts, 'auto-refresh.png') });
+  assert.match((await timerOf(tabId)).text, /^0:5\d$/);
   let count = requests('timer');
   await advance(page, 59000);
   await nextRequest('timer', count);
@@ -351,22 +362,23 @@ async function timerScenarios({ server, origin, context, control, configure, ope
   await decorated(page);
   await settled(page);
   assert.ok(Math.abs(await listing(page, timed) - timedTop) <= 1);
-  assert.match(await page.locator(PILL).textContent(), /↻ (?:2:00|1:5\d)/);
+  assert.match((await timerStarts(tabId)).text, /^(?:2:00|1:5\d)$/);
   ok('the list refreshes itself on time, stays in place and starts a new countdown');
 
   count = requests('timer');
-  await page.locator(PILL).getByRole('button', { name: 'Пауза', exact: true }).click();
+  assert.equal((await timerOf(tabId, 'pause')).state, 'paused');
   await advance(page, 180000);
   assert.equal(requests('timer'), count);
-  await page.locator(PILL).getByRole('button', { name: '↻ Пауза' }).click();
+  await timerOf(tabId, 'refresh');
   await nextRequest('timer', count);
   await page.waitForLoadState('load');
-  await page.locator(PILL).getByRole('button', { name: 'Продовжити' }).click();
-  assert.match(await page.locator(PILL).textContent(), /↻ (?:2:00|1:5\d)Пауза/);
+  assert.equal((await timerStarts(tabId)).state, 'paused');
+  const resumed = await timerOf(tabId, 'resume');
+  assert.equal(resumed.state, 'running');
+  assert.match(resumed.text, /^(?:2:00|1:5\d)$/);
   ok('pause outlives a reload; "refresh now" and "continue" work');
 
   // The same countdown on the icon and in the settings menu.
-  const tabId = await control.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
   const badge = () => control.evaluate(async id => [await chrome.action.getBadgeText({ tabId: id }), await chrome.action.getTitle({ tabId: id })], tabId);
   const menu = await context.newPage();
   menu.on('pageerror', error => { throw error; });
@@ -381,7 +393,7 @@ async function timerScenarios({ server, origin, context, control, configure, ope
   await menu.getByRole('button', { name: 'Пауза' }).click();
   await menu.getByRole('button', { name: 'Продовжити' }).waitFor();
   assert.equal((await badge())[0], 'II');
-  assert.equal(await page.locator(PILL).getAttribute('data-state'), 'paused');
+  assert.equal((await timerOf(tabId)).state, 'paused');
   await menu.getByRole('button', { name: 'Продовжити' }).click();
   await menu.getByRole('button', { name: 'Пауза' }).waitFor();
   count = requests('timer');
@@ -391,10 +403,10 @@ async function timerScenarios({ server, origin, context, control, configure, ope
   await menu.getByRole('tab', { name: 'Оновлення' }).click();
   await menu.locator('#autoRefresh').uncheck();
   await menu.getByRole('button', { name: 'Увімкнути' }).waitFor();
-  await page.waitForFunction(selector => !document.querySelector(selector), PILL);
+  assert.equal((await timerOf(tabId)).active, false);
   assert.deepEqual(await badge(), ['', 'Налаштування eBay Laptop Helper']);
   await menu.getByRole('button', { name: 'Увімкнути' }).click();
-  await page.locator(PILL).waitFor();
+  await timerStarts(tabId);
   await menu.close();
   await page.bringToFront();
   ok('the countdown is on the icon and in the menu; pause, refresh and switching on work from the menu');
@@ -404,49 +416,73 @@ async function timerScenarios({ server, origin, context, control, configure, ope
   await page.evaluate(() => { const dialog = document.createElement('dialog'); dialog.id = 'offer'; dialog.textContent = 'Offer'; document.body.append(dialog); dialog.showModal(); });
   await advance(page, 121000);
   assert.equal(requests('timer'), count);
-  assert.match(await page.locator(PILL).textContent(), /↻ Чекаю/);
-  assert.match(await page.locator(PILL).locator('button').first().getAttribute('title'), /Відкрите вікно/);
+  const held = await timerOf(tabId);
+  assert.deepEqual([held.state, held.note], ['waiting', 'Відкрите вікно']);
+  assert.equal((await badge())[0], '…');
   await context.setOffline(true);
   await page.evaluate(() => document.getElementById('offer').remove());
   await delay(1500);
   assert.equal(requests('timer'), count);
-  assert.match(await page.locator(PILL).locator('button').first().getAttribute('title'), /Немає мережі/);
+  assert.equal((await timerOf(tabId)).note, 'Немає мережі');
   await context.setOffline(false);
   await nextRequest('timer', count);
   ok('a due refresh waits for an open window and for the network');
 
   // eBay answers with an error page: the next attempts come later, then everything returns to normal.
   await page.goto(`${origin}/sch/i.html?_nkw=broken`);
-  await page.locator(PILL).waitFor();
+  await timerStarts(tabId);
   await advance(page, 6000);
-  assert.equal(await page.locator(PILL).getAttribute('data-state'), 'problem');
-  assert.match(await page.locator(PILL).textContent(), /↻ 4:\d\d/);
+  const failing = await timerOf(tabId);
+  assert.equal(failing.state, 'problem');
+  assert.match(failing.text, /^4:\d\d$/);
   await page.goto(`${origin}/sch/i.html?_nkw=timer`);
   await decorated(page);
   await advance(page, 6000);
-  assert.equal(await page.locator(PILL).getAttribute('data-state'), 'running');
-  assert.match(await page.locator(PILL).textContent(), /↻ 1:\d\d/);
+  const healthy = await timerOf(tabId);
+  assert.equal(healthy.state, 'running');
+  assert.match(healthy.text, /^1:\d\d$/);
   ok('an error page from eBay makes refreshes rarer until the list is back');
 
   // Product pages only on request, and never over a typed message.
   await configure({ autoRefresh: true, autoRefreshEvery: 30, autoRefreshUnit: 's', autoRefreshItems: true });
   await item.bringToFront();
-  await item.locator(PILL).waitFor();
+  await timerStarts(itemTab);
   await item.locator('#note').fill('');
   await item.locator('#note').pressSequentially('Hello');
   count = requests('/itm/400000000001');
   await advance(item, 120000);
   assert.equal(requests('/itm/400000000001'), count);
-  assert.match(await item.locator(PILL).locator('button').first().getAttribute('title'), /набраний вами текст/);
+  assert.match((await timerOf(itemTab)).note, /набраний вами текст/);
   await item.locator('#note').fill('');
   await advance(item, 60000);
   await nextRequest('/itm/400000000001', count, 8000);
   ok('product pages refresh only when allowed and never lose a typed message');
 
   await configure({ autoRefresh: false });
-  await item.waitForFunction(selector => !document.querySelector(selector), PILL);
-  assert.equal(await item.locator('#ebay-laptop-helper-dock').count(), 0);
-  ok('switching the timer off removes it from the open page');
+  await item.waitForLoadState('load');
+  await delay(700);
+  assert.deepEqual(await timerOf(itemTab), { active: false, kind: 'item' });
+  ok('switching the timer off stops it on the open page');
+}
+
+// Chrome runs only the scripts of the second group on a page that was loading when the extension was reloaded.
+async function reloadedExtension({ server, context, control, open }) {
+  await control.goto('chrome://extensions');
+  await control.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  const information = () => control.evaluate(async () => (await chrome.developerPrivate.getExtensionsInfo()).find(item => item.name === 'eBay Laptop Helper'));
+  const { id } = await information();
+  await control.evaluate(extensionId => chrome.developerPrivate.updateExtensionConfiguration({ extensionId, errorCollection: true }), id);
+  server.slow = 160;
+  for (const moment of [60, 600]) {
+    const opening = open('/sch/i.html?_nkw=reloaded');
+    await delay(moment);
+    await control.evaluate(extensionId => chrome.developerPrivate.reload(extensionId, { failQuietly: true }), id);
+    const page = await opening;
+    await decorated(page);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).visibility), 'visible');
+  }
+  assert.deepEqual((await information()).runtimeErrors.map(error => error.message), []);
+  ok('a page that was loading while the extension was reloaded works and reports no errors');
 }
 
 // Playwright makes every tab look visible, so a real background tab is driven through Chrome's own protocol.
@@ -542,7 +578,7 @@ async function backgroundScenario() {
     const browser = await launch(errors);
     try { await scenarios(browser); } finally { await browser.close(); }
   };
-  await Promise.all(compareOnly ? [run(positionScenarios)] : [run(positionScenarios), run(timerScenarios), run(shortestInterval), backgroundScenario()]);
+  await Promise.all(compareOnly ? [run(positionScenarios)] : [run(positionScenarios), run(timerScenarios), run(shortestInterval), run(reloadedExtension), backgroundScenario()]);
   assert.deepEqual(errors, []);
   if (!compareOnly) console.log(`${passed} refresh scenarios passed; screenshots: ${artifacts}`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
