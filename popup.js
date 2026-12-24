@@ -33,6 +33,7 @@
     "fixedFeeUsd",
     "greenMaxUah",
     "yellowMaxUah",
+    "colorTitles",
     "greenTitleColor",
     "yellowTitleColor",
     "redTitleColor",
@@ -257,6 +258,8 @@
     yellow.setCustomValidity(Number(yellow.value) < Number(green.value) ? "Середня зона має закінчуватися не раніше за дешеву." : "");
     byId("enabledText").textContent = enabledToggle.checked ? "Увімкнено" : "Вимкнено";
     updateRefreshOptions();
+    // The colours are used for titles only.
+    document.querySelectorAll(".zone input[type='color']").forEach(input => { input.disabled = !byId("colorTitles").checked; });
     updatePrice(readFormValues());
     // A wrong value may be in a section that is not open now.
     for (const tab of tabs) {

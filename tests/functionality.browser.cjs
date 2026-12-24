@@ -235,6 +235,20 @@ async function browseScenarios(browser,errors) {
     assert.doesNotMatch(await grid.nth(0).locator('[data-ebay-helper-sold]').getAttribute('aria-label'),/Pre-Owned|179/);
     assert.equal(await page.locator('.su-scrolling-item-cards.ebay-helper-card').count(),0);
     await page.screenshot({path:path.join(artifacts,'browse.png')});
+    // Titles can keep eBay's own colour; the price still shows the zone and preferred words stay underlined.
+    const look=()=>grid.nth(1).evaluate(card=>{const title=card.querySelector('h3'), price=card.querySelector('.su-item-card__price'); return {title:getComputedStyle(title).color,price:getComputedStyle(price).color,line:getComputedStyle(card.querySelector('.ebay-helper-title')).textDecorationLine};});
+    const red='rgb(198, 40, 40)';
+    assert.deepEqual(await look(),{title:red,price:red,line:'underline'});
+    const original=await page.locator('.su-scrolling-item-cards h3').first().evaluate(el=>getComputedStyle(el).color);
+    await page.evaluate(()=>auditSettings({colorTitles:false,preferredKeywords:'Legion'})); await wait(page);
+    assert.deepEqual(await look(),{title:original,price:red,line:'underline'});
+    assert.match(await grid.nth(1).locator('.ebay-helper-title').evaluate(el=>getComputedStyle(el).textDecorationColor),/rgb\(21, 101, 192\)/);
+    await page.evaluate(()=>auditSettings({preferredKeywords:''})); await wait(page);
+    assert.equal((await look()).title,original);
+    await page.screenshot({path:path.join(artifacts,'plain-titles.png')});
+    await page.evaluate(()=>auditSettings({colorTitles:true})); await wait(page);
+    assert.equal((await look()).title,red);
+    ok('coloured titles can be switched off without losing price zones and preferred words');
     await page.evaluate(()=>auditSettings({hideRed:true})); await wait(page);
     // A change inside a hidden card must find the same card again, not one of its inner blocks.
     await grid.nth(1).locator('.su-item-card__price').evaluate(el=>{el.textContent='US $910.00';}); await wait(page);
@@ -260,6 +274,7 @@ async function popupScenarios(browser,errors) {
     assert.equal(await popup.getByRole('tab',{selected:true}).textContent(),'Список');
     await openSection(popup,'Ціна');
     assert.match(await popup.locator('#sampleTotal').textContent(),/^16\s*808 грн$/);
+    assert.equal(await popup.locator('#redTitleColor').isEnabled(),true);
     await popup.locator('#samplePrice').fill('100'); await popup.locator('#sampleShipping').fill('0');
     assert.match(await popup.locator('#sampleTotal').textContent(),/^6\s*160 грн$/);
     await popup.waitForTimeout(500);
@@ -269,6 +284,10 @@ async function popupScenarios(browser,errors) {
     await popup.waitForFunction(()=>auditStored.ebayLaptopHelperSettings.usdRate===48);
     assert.match(await popup.locator('#status').textContent(),/Збережено/);
     assert.equal(await popup.evaluate(()=>('markNewItems' in auditStored.ebayLaptopHelperSettings)),false);
+    await popup.locator('#colorTitles').uncheck();
+    await popup.waitForFunction(()=>auditStored.ebayLaptopHelperSettings.colorTitles===false);
+    assert.equal(await popup.locator('#redTitleColor').isEnabled(),false);
+    assert.equal(await popup.evaluate(()=>auditStored.ebayLaptopHelperSettings.redTitleColor),'#c62828');
     await openSection(popup,'Список');
     await popup.locator('#hideRed').check();
     await popup.waitForFunction(()=>auditStored.ebayLaptopHelperSettings.hideRed===true);

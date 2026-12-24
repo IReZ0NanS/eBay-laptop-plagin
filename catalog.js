@@ -392,7 +392,8 @@
 
     titleElement.classList.remove(...TITLE_CLASSES);
     priceElement.classList.remove(...PRICE_CLASSES);
-    titleElement.classList.add("ebay-helper-title", `ebay-helper-title-${tier}`);
+    titleElement.classList.add("ebay-helper-title");
+    if (settings.colorTitles) titleElement.classList.add(`ebay-helper-title-${tier}`);
     priceElement.classList.add("ebay-helper-price", `ebay-helper-price-${tier}`);
 
     let previous = upsertConvertedPrice(card, result.priceAnchor, result, settings) || result.priceAnchor;

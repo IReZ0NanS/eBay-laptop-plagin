@@ -182,10 +182,14 @@ input:invalid:not([type="color"]) { border-color: var(--red); background: #fff3f
 #scaleYellow { background: var(--yellow); }
 #scaleRed { background: var(--red); }
 #scaleMarker { position: absolute; top: -5px; width: 4px; height: 18px; margin-left: -2px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--card); transition: left .15s; }
+.zone-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.zone-head h2 { margin: 0; }
+.zone-head label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 .zone { display: grid; grid-template-columns: 30px 1fr 128px; align-items: center; gap: 10px; min-height: 34px; }
 .zone + .zone { margin-top: 5px; }
 .zone output { padding-left: 10px; font: 600 15px/1 var(--digits); font-variant-numeric: tabular-nums; }
 input[type="color"] { width: 30px; height: 30px; padding: 3px; border: 1px solid var(--field); border-radius: 6px; background: #fff; cursor: pointer; }
+input[type="color"]:disabled { opacity: .4; cursor: default; }
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
 

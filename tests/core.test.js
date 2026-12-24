@@ -112,6 +112,8 @@ test("keeps the helper enabled unless the user turns it off", () => {
   assert.equal(Core.sanitizeSettings({}).enabled, true);
   assert.equal(Core.sanitizeSettings({ enabled: false }).enabled, false);
   assert.equal(Core.sanitizeSettings({}).showSoldSearch, true);
+  assert.equal(Core.sanitizeSettings({}).colorTitles, true);
+  assert.equal(Core.sanitizeSettings({ colorTitles: false }).colorTitles, false);
   assert.equal(Core.sanitizeSettings({ showSoldSearch: false }).showSoldSearch, false);
   assert.equal(Core.sanitizeSettings({}).showItemPagePanel, true);
   assert.equal(Core.sanitizeSettings({ showItemPagePanel: false }).showItemPagePanel, false);
