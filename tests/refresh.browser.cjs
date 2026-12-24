@@ -35,6 +35,14 @@ async function sendList(server, response, name) {
   let ids = Array.from({ length: 60 }, (_, index) => FIRST_ID + index);
   if (server.order) ids = server.order(ids);
   if (server.added) ids = [...Array.from({ length: server.added }, (_, index) => FIRST_ID + 900 + index), ...ids];
+  // "Newly listed": the newest come first and push the oldest off the page.
+  if (server.fresh) ids = [...Array.from({ length: server.fresh }, (_, index) => FIRST_ID + 1000 + server.fresh - index), ...ids].slice(0, 60);
+  if (server.limit) ids = ids.slice(0, server.limit);
+  if (server.banner) await write(`<div id="ad"></div><script>addEventListener('load', () => setTimeout(() => { document.getElementById('ad').style.height = '${server.banner}px'; }, 1700));</script>`);
+  if (server.late) {
+    response.end(`<div id="srp-river-results"><ul class="srp-results"></ul></div><template>${ids.map(card).join('')}</template><script>addEventListener('load', () => setTimeout(() => document.querySelector('.srp-results').append(document.querySelector('template').content), ${server.late}));</script></body></html>`);
+    return;
+  }
   await write('<div id="srp-river-results"><ul class="srp-results">');
   for (let index = 0; index < ids.length; index += 10) {
     await delay(40 + server.slow);
@@ -174,7 +182,7 @@ async function positionScenarios(browser) {
   assert.equal(await page.evaluate(() => history.scrollRestoration), 'auto');
   ok('after a reload the first drawn frame already shows the same listing, with hidden cards taken into account');
 
-  server.added = 5;
+  server.added = 3;
   assert.ok((await reloadAndWatch(browser, page)).every(colour => colour === 'place'));
   await decorated(page);
   await settled(page);
@@ -184,12 +192,11 @@ async function positionScenarios(browser) {
   server.added = 0;
 
   server.order = ids => ids.map((value, index) => ids[(index * 23) % ids.length]);
-  const shuffledFrom = await page.evaluate(() => scrollY);
   await page.reload();
   await decorated(page);
   await settled(page);
-  assert.ok(Math.abs(await page.evaluate(() => scrollY) - shuffledFrom) <= 1);
-  ok('a reshuffled list stays at the same height of the page');
+  assert.ok(Math.abs(await page.evaluate(() => scrollY) - before.y) <= 1);
+  ok('a reshuffled list returns to the height chosen by the person');
   server.order = null;
 
   // Reload again while the previous reload is still in progress.
@@ -232,7 +239,8 @@ async function positionScenarios(browser) {
   assert.equal(await page.evaluate(() => document.documentElement.style.minHeight), '');
   ok('scrolling by hand takes over at once');
 
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => scrollY === 0);
   await page.reload();
   await decorated(page);
   assert.equal(await page.evaluate(() => scrollY), 0);
@@ -465,6 +473,113 @@ async function timerScenarios({ server, origin, context, control, configure, ope
   ok('switching the timer off stops it on the open page');
 }
 
+const place = page => page.evaluate(() => Math.round(scrollY));
+async function scrollByWheel(page, distance) {
+  await page.bringToFront();
+  await page.mouse.move(500, 400);
+  await page.mouse.wheel(0, distance);
+  await delay(500);
+}
+
+// Nobody touches the page while it refreshes, and the list keeps changing.
+async function flowingList({ server, configure, open }) {
+  await configure({ hideRed: true });
+  const page = await open('/sch/i.html?_nkw=flow');
+  await decorated(page);
+  await scrollByWheel(page, 4200);
+  const chosen = await place(page);
+  const first = await page.evaluate(() => Array.from(document.querySelectorAll('.s-card')).find(card => card.getClientRects().length && card.getBoundingClientRect().top >= 0).dataset.listingid);
+  const top = await listing(page, first);
+  const places = [];
+  for (let round = 1; round <= 9; round += 1) {
+    server.fresh = round * 3;
+    await page.reload();
+    await decorated(page);
+    await settled(page);
+    places.push(await place(page));
+    if (round === 1 && !compareOnly) assert.ok(Math.abs(await listing(page, first) - top) <= 1);
+  }
+  console.log(`new listings on every refresh: ${chosen} -> ${places.join(' ')}`);
+  if (compareOnly) return;
+  assert.ok(places.every(value => Math.abs(value - chosen) <= 800));
+  assert.deepEqual(places.slice(-5).map(value => Math.abs(value - chosen) <= 1), [true, true, true, true, true]);
+  ok('a list that keeps growing from the top does not carry the page to its end');
+}
+
+// A page that comes short, late or with a late banner must not become the new place.
+async function troubledPages({ server, configure, open }) {
+  await configure({});
+  const page = await open('/sch/i.html?_nkw=trouble');
+  await decorated(page);
+  await scrollByWheel(page, 6000);
+  const chosen = await place(page);
+  const results = {};
+  server.limit = 6;
+  await page.reload();
+  await delay(2200);
+  results.short = await place(page);
+  server.limit = 0;
+  await page.reload();
+  await decorated(page);
+  await settled(page);
+  results.afterShort = await place(page);
+  if (!compareOnly) assert.ok(Math.abs(results.afterShort - chosen) <= 1, JSON.stringify(results));
+
+  server.late = 2600;
+  await page.reload();
+  await decorated(page);
+  await delay(300);
+  results.late = await place(page);
+  server.late = 0;
+  await page.reload();
+  await decorated(page);
+  await settled(page);
+  results.afterLate = await place(page);
+
+  server.banner = 300;
+  results.banner = [];
+  for (let round = 0; round < 4; round += 1) {
+    const step = 7 + round * 4;
+    server.order = ids => ids.map((value, index) => ids[(index * step) % ids.length]);
+    await page.reload();
+    await decorated(page);
+    await settled(page);
+    results.banner.push(await place(page));
+    await delay(900);
+  }
+  server.banner = 0;
+  server.order = null;
+  console.log(`troubled pages: ${chosen} -> ${JSON.stringify(results)}`);
+  if (compareOnly) return;
+  assert.ok([results.late, results.afterLate, ...results.banner].every(value => Math.abs(value - chosen) <= 1), JSON.stringify(results));
+  ok('a short page, late listings and a late banner do not move the chosen place');
+
+  // Every way of scrolling by hand chooses a new place.
+  const survives = async () => {
+    const own = await place(page);
+    await page.reload();
+    await decorated(page);
+    await settled(page);
+    assert.ok(Math.abs(await place(page) - own) <= 1, `${own} -> ${await place(page)}`);
+    return own;
+  };
+  await scrollByWheel(page, -2500);
+  const byWheel = await survives();
+  await page.keyboard.press('PageDown');
+  await delay(500);
+  const byKey = await survives();
+  assert.ok(byKey > byWheel + 300);
+  const thumb = await page.evaluate(() => (scrollY + innerHeight / 2) / document.documentElement.scrollHeight * innerHeight);
+  await page.mouse.move(992, thumb);
+  await page.mouse.down();
+  await page.mouse.move(992, thumb + 200, { steps: 5 });
+  await page.mouse.up();
+  await delay(300);
+  const byScrollbar = await survives();
+  assert.ok(byScrollbar > byKey + 1000);
+  ok('scrolling by wheel, keyboard and scrollbar chooses a new place');
+}
+
 // Chrome runs only the scripts of the second group on a page that was loading when the extension was reloaded.
 async function reloadedExtension({ server, context, control, open }) {
   await control.goto('chrome://extensions');
@@ -578,7 +693,7 @@ async function backgroundScenario() {
     const browser = await launch(errors);
     try { await scenarios(browser); } finally { await browser.close(); }
   };
-  await Promise.all(compareOnly ? [run(positionScenarios)] : [run(positionScenarios), run(timerScenarios), run(shortestInterval), run(reloadedExtension), backgroundScenario()]);
+  await Promise.all(compareOnly ? [run(positionScenarios), run(flowingList), run(troubledPages)] : [run(positionScenarios), run(flowingList), run(troubledPages), run(timerScenarios), run(shortestInterval), run(reloadedExtension), backgroundScenario()]);
   assert.deepEqual(errors, []);
   if (!compareOnly) console.log(`${passed} refresh scenarios passed; screenshots: ${artifacts}`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -5,7 +5,8 @@ require("../core.js");
 require("../page-position.js");
 require("../auto-refresh.js");
 const Core = globalThis.EbayLaptopCore;
-const { agreedShift } = globalThis.EbayLaptopPagePosition;
+const { agreedAnchor, isWithinScreen } = globalThis.EbayLaptopPagePosition;
+const agreedShift = (anchors, currentTop) => agreedAnchor(anchors, currentTop)?.shift ?? null;
 const { formatCountdown, badgeCountdown, refreshDelay } = globalThis.EbayLaptopAutoRefresh;
 
 const tops = (values) => (key) => (key in values ? values[key] : null);
@@ -57,6 +58,17 @@ test("a sold listing does not spoil the shift, a reshuffled list has none", () =
   assert.equal(agreedShift(anchors, tops({})), null);
   assert.equal(agreedShift([], tops({})), null);
   assert.equal(agreedShift([["a", 100]], tops({ a: 130 })), 30);
+});
+
+test("a laptop is followed only within one screen of listings", () => {
+  assert.equal(isWithinScreen(10, 10, 4), true);
+  assert.equal(isWithinScreen(10, 14, 4), true);
+  assert.equal(isWithinScreen(10, 6, 4), true);
+  assert.equal(isWithinScreen(10, 15, 4), false);
+  assert.equal(isWithinScreen(10, -1, 4), false);
+  // Places without listings, and records of older versions, have no index.
+  assert.equal(isWithinScreen(-1, -1, 4), true);
+  assert.equal(isWithinScreen(undefined, 30, undefined), true);
 });
 
 test("countdown text", () => {

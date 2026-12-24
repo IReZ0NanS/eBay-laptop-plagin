@@ -1,5 +1,6 @@
 // Runs before the page is drawn. After a reload the page appears at the place where it was left:
 // the scroll position is set while the page is still loading, not after it has been shown at the top.
+// The place is the one the person scrolled to. Where the page slid by itself is never remembered.
 (function initEbayLaptopPagePosition(global) {
   "use strict";
 
@@ -22,11 +23,13 @@
   // Corrections end when nothing has moved for this long after loading.
   const QUIET_TIME = 1200;
   const RESTORE_LIMIT = 15000;
+  const INPUT_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"];
   const RELOAD_KEYS = new Set(["F5", "Control", "Shift", "Alt", "Meta"]);
 
-  // Anchors are [key, top] pairs, nearest to the top of the window first. Returns how far the
-  // content has moved, or null when the anchors are gone or were shuffled (eBay reorders "Best Match").
-  function agreedShift(anchors, currentTop) {
+  // Anchors are [key, top, ...] tuples, nearest to the top of the window first. Returns the nearest one that
+  // most of them agree with and how far it has moved, or null when the anchors are gone or were shuffled
+  // (eBay reorders "Best Match").
+  function agreedAnchor(anchors, currentTop) {
     const found = [];
     anchors.forEach(([key, top], order) => {
       const now = currentTop(key);
@@ -45,7 +48,14 @@
     const nearest = (group) => Math.min(...group.map(item => item.order));
     const best = groups.reduce((a, b) => (b.length > a.length || (b.length === a.length && nearest(b) < nearest(a)) ? b : a));
     if (best.length < needed || best.length * 2 < found.length) return null;
-    return best.find(item => item.order === nearest(best)).shift;
+    const { order, shift } = best.find(item => item.order === nearest(best));
+    return { anchor: anchors[order], shift };
+  }
+
+  // On a busy search new listings come every few seconds. Following the same laptop then carries the page
+  // to its very end, so it is followed only while the list has moved by no more than one screen of listings.
+  function isWithinScreen(index, currentIndex, screen) {
+    return !(index >= 0) || (currentIndex >= 0 && Math.abs(currentIndex - index) <= screen);
   }
 
   function pageAddress() {
@@ -73,8 +83,13 @@
   // A listing is found by its number, any other place by the id of its element.
   function anchorElement(key) {
     if (key.startsWith("#")) return document.getElementById(key.slice(1));
-    const link = document.querySelector(`a[href*="${key}"]`);
-    return link && (link.closest(LISTING_SELECTOR) || link);
+    // The same laptop may also be in an advertising row somewhere on the page; its card in the list counts.
+    const links = Array.from(document.querySelectorAll(`a[href*="${key}"]`));
+    return links.map(link => link.closest(LISTING_SELECTOR)).find(Boolean) || links[0] || null;
+  }
+
+  function listingIndex(key) {
+    return key.startsWith("#") ? -1 : Array.from(document.querySelectorAll(LISTING_SELECTOR)).indexOf(anchorElement(key));
   }
 
   function documentTop(key) {
@@ -131,7 +146,7 @@
         return (first < 0) - (second < 0) || Math.abs(first) - Math.abs(second);
       })
       .slice(0, MAX_ANCHORS)
-      .map(([key, top]) => [key, Math.round(top * 10) / 10]);
+      .map(([key, top]) => [key, Math.round(top * 10) / 10, listingIndex(key)]);
   }
 
   // Listings the filter had hidden in view and right below it. They are hidden again at once,
@@ -154,8 +169,11 @@
   function restore(record) {
     const root = document.documentElement;
     const hidden = new Set(Array.isArray(record.hidden) ? record.hidden : []);
+    const hadHidden = hidden.size > 0;
     const startedAt = performance.now();
     let concealed = true;
+    let reserved = false;
+    let reached = false;
     let following = true;
     let scanned = false;
     let loadedAt = 0;
@@ -178,7 +196,13 @@
     root.append(curtain);
 
     function reserve(height) {
+      reserved = true;
       root.style.setProperty("min-height", `${Math.ceil(height)}px`, "important");
+    }
+
+    function release() {
+      reserved = false;
+      root.style.removeProperty("min-height");
     }
 
     // Only until the first scan: it checks the current price of every listing itself.
@@ -194,15 +218,22 @@
     function place() {
       placedAt = performance.now();
       hideAgain();
-      const shift = agreedShift(record.anchors, documentTop);
-      const target = Math.max(0, record.y + (shift || 0));
-      if (root.scrollHeight < target + innerHeight) reserve(target + innerHeight);
+      const agreed = agreedAnchor(record.anchors, documentTop);
+      const follow = agreed && isWithinScreen(agreed.anchor[2], listingIndex(agreed.anchor[0]), record.screen);
+      const target = Math.max(0, record.y + (follow ? agreed.shift : 0));
+      if (reserved && root.scrollHeight < target + innerHeight) reserve(target + innerHeight);
       if (Math.abs(scrollY - target) > 0.75) {
         const before = scrollY;
         global.scrollTo({ left: record.x, top: target, behavior: "instant" });
         if (scrollY !== before) movedAt = performance.now();
       }
-      return shift !== null;
+      restingY = scrollY;
+      // A page that is too short for now stops at its end and is moved on when the rest arrives.
+      reached = Math.abs(scrollY - target) <= 2;
+      if (follow) return true;
+      // Hidden listings above change what is seen at this height, so their check is awaited.
+      if (hadHidden && !scanned) return false;
+      return document.readyState !== "loading" || Boolean(agreed && document.body?.getBoundingClientRect().bottom >= innerHeight);
     }
 
     function reveal() {
@@ -213,8 +244,8 @@
 
     function update() {
       if (!following) return;
-      const placed = place();
-      if (concealed && (placed || document.readyState !== "loading")) reveal();
+      const ready = place();
+      if (concealed && ready) reveal();
     }
 
     function onChange() {
@@ -241,26 +272,24 @@
       }
       const quietSince = Math.max(loadedAt, movedAt, visibleSince);
       const settled = loadedAt && now - quietSince > QUIET_TIME && (scanned || now - quietSince > QUIET_TIME * 3);
-      if (following ? settled || now - visibleSince > RESTORE_LIMIT : loadedAt) finish();
-    }
-
-    // As soon as the person scrolls or clicks, the page is theirs. Pressing reload is not that.
-    function onUserInput(event) {
-      if (concealed || !event.isTrusted) return;
-      if (event.type === "keydown" && (RELOAD_KEYS.has(event.key) || (event.code === "KeyR" && (event.ctrlKey || event.metaKey)))) return;
-      following = false;
-      disconnect();
+      if (!following) {
+        if (loadedAt) finish();
+        return;
+      }
+      if (settled && reserved) {
+        release();
+        place();
+      }
+      if ((settled && reached) || now - visibleSince > RESTORE_LIMIT) finish();
     }
 
     const mutations = new MutationObserver(onChange);
     const resizes = new ResizeObserver(onChange);
-    const inputEvents = ["wheel", "touchstart", "pointerdown", "keydown"];
 
     function disconnect() {
       document.removeEventListener("readystatechange", onChange);
       mutations.disconnect();
       resizes.disconnect();
-      inputEvents.forEach(type => global.removeEventListener(type, onUserInput, true));
     }
 
     function finish() {
@@ -268,20 +297,25 @@
       clearInterval(timer);
       disconnect();
       if (concealed) reveal();
-      root.style.removeProperty("min-height");
+      release();
       history.scrollRestoration = previousRestoration;
       restoration = null;
     }
 
     mutations.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: [FILTERED_ATTRIBUTE] });
     document.addEventListener("readystatechange", onChange);
-    inputEvents.forEach(type => global.addEventListener(type, onUserInput, { capture: true, passive: true }));
     timer = setInterval(check, CHECK_INTERVAL);
     update();
 
     return {
       finish,
       isFollowing: () => following,
+      isConcealed: () => concealed,
+      // As soon as the person scrolls or clicks, the page is theirs.
+      handOver() {
+        following = false;
+        disconnect();
+      },
       onScanned() {
         scanned = true;
         update();
@@ -294,6 +328,24 @@
   let restoration = null;
   let revealed = false;
   let leaving = false;
+  // The place chosen by the person: null until the page is left for the first time.
+  let home = null;
+  let touched = false;
+  // Where the page rests without the person: late advertising may still push it.
+  let restingY = 0;
+
+  function onUserInput(event) {
+    if (!event.isTrusted || restoration?.isConcealed()) return;
+    // Pressing reload is not scrolling.
+    if (event.type === "keydown" && (RELOAD_KEYS.has(event.key) || (event.code === "KeyR" && (event.ctrlKey || event.metaKey)))) return;
+    touched = true;
+    restoration?.handOver();
+  }
+
+  function currentPlace(showsHidden) {
+    const anchors = scrollY > 0 ? collectAnchors() : [];
+    return { x: scrollX, y: scrollY, anchors, screen: Math.max(3, anchors.length), revealed: showsHidden };
+  }
 
   function save() {
     if (allowed === null) return;
@@ -303,16 +355,12 @@
       writeRecord(null);
       return;
     }
-    const anchors = scrollY > 0 ? collectAnchors() : [];
-    writeRecord({
-      url: pageAddress(),
-      x: scrollX,
-      y: scrollY,
-      height: document.documentElement.scrollHeight,
-      hidden: collectHidden(anchors),
-      revealed: document.documentElement.classList.contains(REVEAL_CLASS),
-      anchors
-    });
+    const showsHidden = document.documentElement.classList.contains(REVEAL_CLASS);
+    const here = currentPlace(showsHidden);
+    const scrolled = touched && Math.abs(scrollY - restingY) > 4;
+    // Without the person the old place stays, even if this page came too short or its listings have moved on.
+    if (!home || home.url !== pageAddress() || scrolled || home.place.revealed !== showsHidden) home = { url: pageAddress(), place: here };
+    writeRecord({ url: home.url, ...home.place, height: document.documentElement.scrollHeight, hidden: collectHidden(here.anchors) });
   }
 
   function start() {
@@ -320,6 +368,8 @@
     const record = navigation?.type === "reload" ? readRecord() : null;
     if (record) {
       revealed = record.revealed === true;
+      const { x, y, anchors, screen } = record;
+      home = { url: record.url, place: { x, y, anchors, screen, revealed } };
       // Started late, the page is already on the screen and moving it would only disturb.
       if (record.y > 0 && document.readyState === "loading") restoration = restore(record);
     }
@@ -333,6 +383,8 @@
       if (areaName === "local" && changes[Core.SETTINGS_KEY]) allow(changes[Core.SETTINGS_KEY].newValue);
     });
 
+    INPUT_EVENTS.forEach(type => global.addEventListener(type, onUserInput, { capture: true, passive: true }));
+    global.addEventListener("scroll", () => { if (!touched) restingY = scrollY; }, { passive: true });
     global.addEventListener("pagehide", () => {
       save();
       leaving = true;
@@ -344,7 +396,8 @@
   }
 
   global.EbayLaptopPagePosition = Object.freeze({
-    agreedShift,
+    agreedAnchor,
+    isWithinScreen,
     // Whether the hidden listings were being shown before the reload.
     wasRevealed: () => revealed,
     // The page got its colours, prices and hidden listings.
